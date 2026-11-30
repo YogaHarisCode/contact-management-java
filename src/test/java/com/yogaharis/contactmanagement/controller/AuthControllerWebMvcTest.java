@@ -117,7 +117,7 @@ public class AuthControllerWebMvcTest {
         assertFalse(body.contains("\"errors\""));
     }
 
-    /** Invalid input is rejected with 400 {@code VALIDATION_ERROR} before the service is called. */
+    /** Invalid input is rejected with 400 {@code HttpStatus.BAD_REQUEST.toString()} before the service is called. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidLoginRequests")
     void testLoginValidationFailed(String scenario, LoginUserRequest request, String field, String message) {
@@ -132,7 +132,7 @@ public class AuthControllerWebMvcTest {
         assertNull(response.getData());
 
         assertNotNull(response.getErrors());
-        assertEquals("VALIDATION_ERROR", response.getErrors().getCode());
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
         assertEquals("Request validation failed", response.getErrors().getMessage());
         assertEquals(field, response.getErrors().getDetails().getFirst().getField());
         assertEquals(message, response.getErrors().getDetails().getFirst().getMessage());
@@ -152,7 +152,7 @@ public class AuthControllerWebMvcTest {
 
         assertNotNull(response);
         assertNotNull(response.getErrors());
-        assertEquals("VALIDATION_ERROR", response.getErrors().getCode());
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
 
         Set<String> fields = response.getErrors().getDetails().stream()
                 .map(ErrorDetail::getField)
