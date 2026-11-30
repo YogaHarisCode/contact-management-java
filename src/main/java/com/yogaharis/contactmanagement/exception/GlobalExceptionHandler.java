@@ -54,7 +54,9 @@ public class GlobalExceptionHandler {
      * Handles request body validation failures (from {@code @Valid}).
      *
      * @param exception the validation exception holding all field errors
-     * @return a {@code 400 BAD_REQUEST} response with code {@code VALIDATION_ERROR} and one detail per invalid field
+     * @return a {@code 400 BAD_REQUEST} response whose {@code code} is {@code "400 BAD_REQUEST"},
+     *         whose message is {@code "Request validation failed"}, and which carries one
+     *         {@link ErrorDetail} (field name and validation message) per invalid field
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<WebResponse<Void>> handleMethodArgumentNotValidException(MethodArgumentNotValidException exception) {
@@ -70,7 +72,7 @@ public class GlobalExceptionHandler {
         log.warn("Request validation failed: violationCount={}, fields={}", errorDetails.size(), invalidFields);
 
         return buildError(
-                "VALIDATION_ERROR",
+                HttpStatus.BAD_REQUEST.toString(),
                 "Request validation failed",
                 errorDetails,
                 HttpStatus.BAD_REQUEST

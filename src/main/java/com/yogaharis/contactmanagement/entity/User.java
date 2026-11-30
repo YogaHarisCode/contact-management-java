@@ -6,6 +6,8 @@ import org.hibernate.annotations.DynamicUpdate;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Persistable;
 
+import java.util.List;
+
 /**
  * JPA entity mapped to the {@code users} table.
  *
@@ -18,11 +20,16 @@ import org.springframework.data.domain.Persistable;
  * so Hibernate updates only the changed columns, and a login never overwrites other columns
  * with stale values.</p>
  *
+ * <p>A user owns many {@link Contact}s. The {@code contacts} collection is the inverse side of
+ * {@link Contact#getUser()} and is not a column of this table. {@code equals} and {@code hashCode}
+ * (Lombok) ignore it, so comparing users never traverses the contact collection.</p>
+ *
  * @author Yoga Harisistianugroho
  */
 @Getter
 @Setter
 @NoArgsConstructor
+@EqualsAndHashCode(exclude = "contacts")
 @Entity
 @Table(name = "users")
 @DynamicUpdate
@@ -55,6 +62,13 @@ public class User implements Persistable<String> {
      */
     @Column(name = "token_expired_at")
     private Long tokenExpiredAt;
+
+    /**
+     * Contacts owned by this user. Inverse side of {@link Contact#getUser()} (mapped by the
+     * {@code user} field of {@link Contact}); it is not stored as a column of {@code users}.
+     */
+    @OneToMany(mappedBy = "user")
+    private List<Contact> contacts;
 
     /**
      * Not persisted. {@code true} until the entity has been saved or loaded.

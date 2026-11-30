@@ -166,7 +166,7 @@ public class AuthControllerTest {
         assertNull(user.getTokenExpiredAt());
     }
 
-    /** Invalid input is rejected with 400 {@code VALIDATION_ERROR}. */
+    /** Invalid input is rejected with 400 {@code HttpStatus.BAD_REQUEST.toString()}. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidLoginRequests")
     void testLoginValidationFailed(String scenario, LoginUserRequest request, String field, String message) {
@@ -181,7 +181,7 @@ public class AuthControllerTest {
         assertNull(response.getData());
 
         assertNotNull(response.getErrors());
-        assertEquals("VALIDATION_ERROR", response.getErrors().getCode());
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
         assertEquals("Request validation failed", response.getErrors().getMessage());
         assertEquals(field, response.getErrors().getDetails().getFirst().getField());
         assertEquals(message, response.getErrors().getDetails().getFirst().getMessage());

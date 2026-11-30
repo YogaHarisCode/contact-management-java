@@ -114,7 +114,7 @@ public class UserControllerWebMvcTest {
         assertNotNull(response);
 
         assertNotNull(response.getErrors());
-        assertEquals("VALIDATION_ERROR", response.getErrors().getCode());
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
         assertEquals("Request validation failed", response.getErrors().getMessage());
         // anyMatch: one invalid value can violate several rules at once (e.g. blank and too short).
         assertTrue(
@@ -407,7 +407,7 @@ public class UserControllerWebMvcTest {
         assertNotNull(response);
         assertNull(response.getData());
         assertNotNull(response.getErrors());
-        assertEquals("VALIDATION_ERROR", response.getErrors().getCode());
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
         assertEquals("Request validation failed", response.getErrors().getMessage());
         // anyMatch: one invalid value can violate several rules at once (e.g. blank and too short).
         assertTrue(
@@ -445,7 +445,7 @@ public class UserControllerWebMvcTest {
         // assert
         assertNotNull(response);
         assertNotNull(response.getErrors());
-        assertEquals("VALIDATION_ERROR", response.getErrors().getCode());
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
 
         Set<String> invalidFields = response.getErrors().getDetails().stream()
                 .map(detail -> detail.getField())

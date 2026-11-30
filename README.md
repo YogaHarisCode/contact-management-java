@@ -2,7 +2,7 @@
 
 A REST API backend for managing users, contacts, and addresses, built with Java and Spring Boot.
 
-This is a portfolio project for learning and demonstrating Java backend development. It is under active development: user registration, login, get current user, update current user, and logout are implemented, and the Contact and Address modules are planned (see [API Documentation](#api-documentation)).
+This is a portfolio project for learning and demonstrating Java backend development. It is under active development: user registration, login, get current user, update current user, logout, and create contact are implemented. The remaining Contact endpoints and the Address module are planned (see [API Documentation](#api-documentation)).
 
 ## Tech Stack
 
@@ -96,15 +96,17 @@ The project uses three kinds of tests for every feature:
 
 | Type | Class naming | What it covers |
 |---|---|---|
-| Unit test | `UserServiceTest`, `AuthServiceTest` | Service logic in isolation (repository, password encoder and clock mocked) |
-| Controller slice test | `UserControllerWebMvcTest`, `AuthControllerWebMvcTest` | Controller layer, validation, and error responses (`@WebMvcTest`, service mocked) |
-| Integration test | `UserControllerTest`, `AuthControllerTest` | Full flow from controller to the `contact_management_test` database |
+| Unit test | `UserServiceTest`, `AuthServiceTest`, `ContactServiceTest` | Service logic in isolation (repository, password encoder and clock mocked where used) |
+| Controller slice test | `UserControllerWebMvcTest`, `AuthControllerWebMvcTest`, `ContactControllerWebMvcTest` | Controller layer, validation, and error responses (`@WebMvcTest`, service mocked) |
+| Integration test | `UserControllerTest`, `AuthControllerTest`, `ContactControllerTest` | Full flow from controller to the `contact_management_test` database |
 
-`UserArgumentResolverTest` is a unit test for the component that validates the `X-API-TOKEN` header. The same component is also exercised over HTTP by the get current user and update user tests in `UserControllerWebMvcTest` and `UserControllerTest`, and by the logout tests in `AuthControllerWebMvcTest` and `AuthControllerTest`.
+`UserArgumentResolverTest` is a unit test for the component that validates the `X-API-TOKEN` header. The same component is also exercised over HTTP by the get current user and update user tests in `UserControllerWebMvcTest` and `UserControllerTest`, by the logout tests in `AuthControllerWebMvcTest` and `AuthControllerTest`, and by the create contact tests in `ContactControllerWebMvcTest`.
 
 Integration tests use the `test` profile. Make sure the `contact_management_test` database exists and the credentials used by the test profile are valid.
 
 ## API Documentation
+
+The contact endpoints are also described in [API-SPEC.md](API-SPEC.md).
 
 ### Response format
 
@@ -132,7 +134,7 @@ Error:
 
 | Field | Description |
 |---|---|
-| `errors.code` | HTTP status (for example `409 CONFLICT`, `401 UNAUTHORIZED`), or `VALIDATION_ERROR` for validation failures |
+| `errors.code` | HTTP status as text (for example `409 CONFLICT`, `401 UNAUTHORIZED`, `400 BAD_REQUEST`) |
 | `errors.message` | Human-readable message |
 | `errors.details` | Per-field problems. Only present for validation errors |
 
@@ -180,7 +182,7 @@ Registers a new user.
 ```json
 {
   "errors": {
-    "code": "VALIDATION_ERROR",
+    "code": "400 BAD_REQUEST",
     "message": "Request validation failed",
     "details": [
       {
@@ -268,7 +270,7 @@ Authenticates a user and returns an API token.
 ```json
 {
   "errors": {
-    "code": "VALIDATION_ERROR",
+    "code": "400 BAD_REQUEST",
     "message": "Request validation failed",
     "details": [
       {
@@ -396,7 +398,7 @@ Updates the name and/or password of the user that owns the token. Only the field
 ```json
 {
   "errors": {
-    "code": "VALIDATION_ERROR",
+    "code": "400 BAD_REQUEST",
     "message": "Request validation failed",
     "details": [
       {
@@ -483,9 +485,106 @@ curl -X DELETE http://localhost:8080/api/auth/logout \
   -H "Accept: application/json"
 ```
 
+### Create Contact
+
+Creates a new contact owned by the user that owns the token.
+
+- **Method:** `POST`
+- **URL:** `/api/contacts`
+- **Headers:** `X-API-TOKEN: <token>`, `Content-Type: application/json`, `Accept: application/json`
+
+**Request body**
+
+```json
+{
+  "firstName": "Eko",
+  "lastName": "Khannedy",
+  "email": "eko@example.com",
+  "phone": "081234567890"
+}
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `firstName` | Yes | Must not be blank. Max 100 characters |
+| `lastName` | No | Max 100 characters |
+| `email` | No | Max 200 characters. Must be a well-formed email address when present. A whitespace-only value is rejected |
+| `phone` | No | Max 100 characters |
+
+- Leading and trailing whitespace is removed from every field before the contact is saved.
+- An optional field that is left out, `null`, empty, or blank is stored as `null`, and is `null` in the response.
+- The contact `id` is a UUID generated by the server.
+- The owner is always the authenticated user. It cannot be set from the request body.
+- Authentication is checked before the body is validated, so an invalid token returns `401` even if the body is also invalid.
+
+**Responses**
+
+`200 OK`
+
+```json
+{
+  "data": {
+    "id": "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+    "firstName": "Eko",
+    "lastName": "Khannedy",
+    "email": "eko@example.com",
+    "phone": "081234567890"
+  }
+}
+```
+
+`400 Bad Request` (validation failed)
+
+```json
+{
+  "errors": {
+    "code": "400 BAD_REQUEST",
+    "message": "Request validation failed",
+    "details": [
+      {
+        "field": "firstName",
+        "message": "must not be blank"
+      }
+    ]
+  }
+}
+```
+
+`400 Bad Request` (missing or malformed JSON body)
+
+```json
+{
+  "errors": {
+    "code": "400 BAD_REQUEST",
+    "message": "Request body is missing or malformed"
+  }
+}
+```
+
+`401 Unauthorized` (header missing or blank, token unknown, or token expired)
+
+```json
+{
+  "errors": {
+    "code": "401 UNAUTHORIZED",
+    "message": "Unauthorized"
+  }
+}
+```
+
+**Example**
+
+```bash
+curl -X POST http://localhost:8080/api/contacts \
+  -H "X-API-TOKEN: <token>" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json" \
+  -d '{"firstName":"Eko","lastName":"Khannedy","email":"eko@example.com","phone":"081234567890"}'
+```
+
 ### Authentication token
 
-Login issues a token that clients send in the `X-API-TOKEN` header. A request is accepted only if the token belongs to a user and has not expired; otherwise it is rejected with `401 Unauthorized`. This check is implemented in `UserArgumentResolver`: any controller method that declares a `User` parameter is authenticated automatically. Currently `GET /api/users/current`, `PATCH /api/users/current`, and `DELETE /api/auth/logout` use it. Logout clears the token, so it is rejected from then on and the user must log in again to get a new one. Full Spring Security integration is planned.
+Login issues a token that clients send in the `X-API-TOKEN` header. A request is accepted only if the token belongs to a user and has not expired; otherwise it is rejected with `401 Unauthorized`. This check is implemented in `UserArgumentResolver`: any controller method that declares a `User` parameter is authenticated automatically. Currently `GET /api/users/current`, `PATCH /api/users/current`, `DELETE /api/auth/logout`, and `POST /api/contacts` use it. Logout clears the token, so it is rejected from then on and the user must log in again to get a new one. Full Spring Security integration is planned.
 
 ### Planned endpoints
 
@@ -493,7 +592,6 @@ These endpoints are not implemented yet.
 
 | Module | Method | URL |
 |---|---|---|
-| Contact | `POST` | `/api/contacts` |
 | Contact | `GET` | `/api/contacts` (search with pagination) |
 | Contact | `GET` | `/api/contacts/{contactId}` |
 | Contact | `PUT` | `/api/contacts/{contactId}` |
@@ -512,6 +610,7 @@ The code is organized by layer.
 contact-management-java/
 ├── pom.xml
 ├── README.md
+├── API-SPEC.md
 └── src/
     ├── main/
     │   ├── java/com/yogaharis/contactmanagement/
@@ -525,8 +624,11 @@ contact-management-java/
     │   │   │   └── MaxBytesValidator.java
     │   │   ├── controller/
     │   │   │   ├── AuthController.java
+    │   │   │   ├── ContactController.java
     │   │   │   └── UserController.java
     │   │   ├── dto/
+    │   │   │   ├── ContactResponse.java
+    │   │   │   ├── CreateContactRequest.java
     │   │   │   ├── ErrorDetail.java
     │   │   │   ├── ErrorResponse.java
     │   │   │   ├── LoginUserRequest.java
@@ -536,33 +638,40 @@ contact-management-java/
     │   │   │   ├── UserResponse.java
     │   │   │   └── WebResponse.java
     │   │   ├── entity/
+    │   │   │   ├── Contact.java
     │   │   │   └── User.java
     │   │   ├── exception/
     │   │   │   └── GlobalExceptionHandler.java
     │   │   ├── repository/
+    │   │   │   ├── ContactRepository.java
     │   │   │   └── UserRepository.java
     │   │   ├── resolver/
     │   │   │   └── UserArgumentResolver.java
     │   │   └── service/
     │   │       ├── AuthService.java
+    │   │       ├── ContactService.java
     │   │       └── UserService.java
     │   └── resources/
     │       ├── application.properties
     │       └── db/migration/
     │           ├── V1__create_user_table.sql
     │           ├── V2__add_token_to_user.sql
-    │           └── V3__rename_token_unique_index.sql
+    │           ├── V3__rename_token_unique_index.sql
+    │           └── V4__create_contacts_table.sql
     └── test/
         ├── java/com/yogaharis/contactmanagement/
         │   ├── controller/
         │   │   ├── AuthControllerTest.java
         │   │   ├── AuthControllerWebMvcTest.java
+        │   │   ├── ContactControllerTest.java
+        │   │   ├── ContactControllerWebMvcTest.java
         │   │   ├── UserControllerTest.java
         │   │   └── UserControllerWebMvcTest.java
         │   ├── resolver/
         │   │   └── UserArgumentResolverTest.java
         │   └── service/
         │       ├── AuthServiceTest.java
+        │       ├── ContactServiceTest.java
         │       └── UserServiceTest.java
         └── resources/
             └── application-test.properties
