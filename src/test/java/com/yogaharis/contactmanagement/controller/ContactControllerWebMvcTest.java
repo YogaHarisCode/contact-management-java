@@ -2,6 +2,7 @@ package com.yogaharis.contactmanagement.controller;
 
 import com.yogaharis.contactmanagement.dto.ContactResponse;
 import com.yogaharis.contactmanagement.dto.CreateContactRequest;
+import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
 import com.yogaharis.contactmanagement.dto.WebResponse;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.repository.UserRepository;
@@ -54,16 +55,6 @@ public class ContactControllerWebMvcTest {
 
     private static final String VALID_TOKEN = "VALID-TOKEN";
 
-    private User user;
-
-    @BeforeEach
-    void setUp() {
-        // Fixture: a user whose token is valid for one more day.
-        user = new User();
-        user.setToken(VALID_TOKEN);
-        user.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(1)).toEpochMilli());
-    }
-
     // ---------------------------------------------------------- CREATE
 
     /**
@@ -83,7 +74,7 @@ public class ContactControllerWebMvcTest {
                 .phone("08123456789")
                 .build();
 
-        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
 
         mockContactServiceCreate(response);
 
@@ -106,7 +97,7 @@ public class ContactControllerWebMvcTest {
 
         // verify
         verify(userRepository).findByToken(VALID_TOKEN);
-        verify(contactService).create(user, request);
+        verify(contactService).create(getAuthenticatedUser(), request);
     }
 
     /**
@@ -124,7 +115,7 @@ public class ContactControllerWebMvcTest {
                 .firstName("Yoga")
                 .build();
 
-        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
 
         mockContactServiceCreate(response);
 
@@ -147,7 +138,7 @@ public class ContactControllerWebMvcTest {
 
         // verify
         verify(userRepository).findByToken(VALID_TOKEN);
-        verify(contactService).create(user, request);
+        verify(contactService).create(getAuthenticatedUser(), request);
     }
 
     /**
@@ -164,7 +155,7 @@ public class ContactControllerWebMvcTest {
                 .email(email)
                 .build();
 
-        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
 
         // act
         RestTestClient.ResponseSpec responseSpec = postCreate(VALID_TOKEN, request);
@@ -175,7 +166,7 @@ public class ContactControllerWebMvcTest {
 
         // verify
         verify(userRepository).findByToken(VALID_TOKEN);
-        verify(contactService).create(user, request);
+        verify(contactService).create(getAuthenticatedUser(), request);
     }
 
     /**
@@ -216,11 +207,11 @@ public class ContactControllerWebMvcTest {
     void testCreateContactValidTokenButTokenExpired() {
         // arrange
         // Override the fixture: the token exists but expired five minutes ago.
-        user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
+        getAuthenticatedUser().setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
 
         CreateContactRequest request = validCreateContactRequest().build();
 
-        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
 
         // act
         RestTestClient.ResponseSpec responseSpec = postCreate(VALID_TOKEN, request);
@@ -247,7 +238,7 @@ public class ContactControllerWebMvcTest {
         // Deliberately cut off in the middle of the "email" value, so it is not valid JSON.
         String brokenJson = "{\"name\": \"Budi\", \"email\": ";
 
-        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
 
         // act
         client.post()
@@ -282,7 +273,7 @@ public class ContactControllerWebMvcTest {
     @MethodSource({"invalidCreateContactRequest"})
     void testCreateContactInvalidRequest(String name, CreateContactRequest request, String field, String message) {
         // arrange
-        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
 
         // act
         RestTestClient.ResponseSpec responseSpec = postCreate(VALID_TOKEN, request);
@@ -311,8 +302,376 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(contactService);
     }
 
+    // ---------------------------------------------------------- UPDATE
+
+    @Test
+    void testUpdateContactSuccess() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        UpdateContactRequest request = validUpdateContactRequest().build();
+
+        ContactResponse contactResponse = ContactResponse.builder()
+                .id("Contact-123")
+                .firstName(request.getFirstName())
+                .lastName(request.getLastName())
+                .email(request.getEmail())
+                .phone(request.getPhone())
+                .build();
+
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+
+        when(contactService.update(user, "Contact-123", request))
+                .thenReturn(contactResponse);
+
+        // act
+        WebResponse<ContactResponse> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(new ParameterizedTypeReference<WebResponse<ContactResponse>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getErrors());
+
+        assertEquals("Contact-123", response.getData().getId());
+        assertEquals("Yoga Updated", response.getData().getFirstName());
+        assertEquals("Harisistianugroho Updated", response.getData().getLastName());
+        assertEquals("yogaUpdated@example.com", response.getData().getEmail());
+        assertEquals("081234567891", response.getData().getPhone());
+
+        // verify
+        verify(userRepository).findByToken(VALID_TOKEN);
+        verify(contactService).update(user, "Contact-123", request);
+    }
+
+    @Test
+    void testUpdateContactWithOnlyFirstNameSuccess() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        UpdateContactRequest request = validUpdateContactRequest()
+                .lastName(null)
+                .email(null)
+                .phone(null)
+                .build();
+
+        ContactResponse contactResponse = ContactResponse.builder()
+                .id("Contact-123")
+                .firstName(request.getFirstName())
+                .lastName(request.getLastName())
+                .email(request.getEmail())
+                .phone(request.getPhone())
+                .build();
+
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+
+        when(contactService.update(user, "Contact-123", request))
+                .thenReturn(contactResponse);
+
+        // act
+        WebResponse<ContactResponse> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(new ParameterizedTypeReference<WebResponse<ContactResponse>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getErrors());
+
+        assertEquals("Contact-123", response.getData().getId());
+        assertEquals("Yoga Updated", response.getData().getFirstName());
+        assertNull(response.getData().getLastName());
+        assertNull(response.getData().getEmail());
+        assertNull(response.getData().getPhone());
+
+        // verify
+        verify(userRepository).findByToken(VALID_TOKEN);
+        verify(contactService).update(user, "Contact-123", request);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource({"invalidUpdateContactRequest"})
+    void testUpdateContactValidationFailed(String scenario, UpdateContactRequest request, String field, String message) {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
+        assertEquals("Request validation failed", response.getErrors().getMessage());
+        assertTrue(() -> response.getErrors().getDetails().stream()
+                .anyMatch(errorDetail -> errorDetail.getField().equals(field) && errorDetail.getMessage().equals(message)));
+
+        // verify
+        verify(userRepository).findByToken(VALID_TOKEN);
+        verify(contactService, never()).update(any(User.class), anyString(), any(UpdateContactRequest.class));
+    }
+
+    @Test
+    void testUpdateContactUnauthorizedWithoutHeader() {
+        // arrange
+        UpdateContactRequest request = validUpdateContactRequest().build();
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verifyNoInteractions(userRepository, contactService);
+    }
+
+    @Test
+    void testUpdateContactUnauthorizedBlankToken() {
+        // arrange
+        UpdateContactRequest request = validUpdateContactRequest().build();
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .header("X-API-TOKEN", "")
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verifyNoInteractions(userRepository, contactService);
+    }
+
+    @Test
+    void testUpdateContactUnauthorizedUnknownToken() {
+        // arrange
+        UpdateContactRequest request = validUpdateContactRequest().build();
+
+        mockUserRepositoryFindByToken(null, "Token-tidak-dikenal");
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .header("X-API-TOKEN", "Token-tidak-dikenal")
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verify(userRepository).findByToken("Token-tidak-dikenal");
+        verifyNoInteractions(contactService);
+    }
+
+    @Test
+    void testUpdateContactUnauthorizedExpiredToken() {
+        // arrange
+        User user = getAuthenticatedUser();
+        user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
+
+        UpdateContactRequest request = validUpdateContactRequest().build();
+
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verify(userRepository).findByToken(VALID_TOKEN);
+        verifyNoInteractions(contactService);
+    }
 
     // ---------------------------------------------------------- HELPER
+    private static UpdateContactRequest.UpdateContactRequestBuilder validUpdateContactRequest(){
+        return UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .lastName("Harisistianugroho Updated")
+                .email("yogaUpdated@example.com")
+                .phone("081234567891");
+    }
+
+    private static Stream<Arguments>  invalidUpdateContactRequest(){
+        String repeat101 = "a".repeat(101);
+        String repeat201 = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63)
+                + "." + "d".repeat(63) + ".com";
+
+        return Stream.of(
+                Arguments.of(
+                        "null first name",
+                                validUpdateContactRequest()
+                                .firstName(null)
+                                .build(),
+                        "firstName",
+                        "must not be blank"
+                ),
+                Arguments.of("empty first name",
+                        validUpdateContactRequest()
+                                .firstName("")
+                                .build(),
+                        "firstName",
+                        "must not be blank"
+                ),
+                Arguments.of(
+                        "blank first name",
+                        validUpdateContactRequest()
+                                .firstName("   ")
+                                .build(),
+                        "firstName",
+                        "must not be blank"
+                ),
+                Arguments.of(
+                        "long first name",
+                        validUpdateContactRequest()
+                                .firstName(repeat101)
+                                .build(),
+                        "firstName",
+                        "size must be between 0 and 100"
+                ),
+                Arguments.of(
+                        "long last name",
+                        validUpdateContactRequest()
+                                .lastName(repeat101)
+                                .build(),
+                        "lastName",
+                        "size must be between 0 and 100"
+                ),
+                Arguments.of(
+                        "long email",
+                        validUpdateContactRequest()
+                                .email(repeat201)
+                                .build(),
+                        "email",
+                        "size must be between 0 and 200"
+                ),
+                Arguments.of(
+                        "email wrong format",
+                        validUpdateContactRequest()
+                                .email("salah_format_email")
+                                .build(),
+                        "email",
+                        "must be a well-formed email address"
+                ),
+                Arguments.of(
+                        "blank email",
+                        validUpdateContactRequest()
+                                .email("  ")
+                                .build(),
+                        "email",
+                        "must be a well-formed email address"
+                ),
+                Arguments.of(
+                        "long phone",
+                        validUpdateContactRequest()
+                                .phone(repeat101)
+                                .build(),
+                        "phone",
+                        "size must be between 0 and 100"
+                )
+        );
+    }
+
+    private User getAuthenticatedUser(){
+        User user = new User();
+        user.setToken(VALID_TOKEN);
+        user.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(1)).toEpochMilli());
+        return user;
+    }
 
     /**
      * Starts a builder pre-filled with a fully valid request, so a test can override just the
@@ -432,7 +791,7 @@ public class ContactControllerWebMvcTest {
      * @param response the response the mocked service returns
      */
     private void mockContactServiceCreate(ContactResponse response) {
-        when(contactService.create(eq(user), any(CreateContactRequest.class)))
+        when(contactService.create(eq(getAuthenticatedUser()), any(CreateContactRequest.class)))
                 .thenReturn(response);
     }
 
