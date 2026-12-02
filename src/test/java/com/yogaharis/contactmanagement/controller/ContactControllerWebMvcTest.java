@@ -74,7 +74,8 @@ public class ContactControllerWebMvcTest {
                 .phone("08123456789")
                 .build();
 
-        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
+        User user = getAuthenticatedUser();
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
 
         mockContactServiceCreate(response);
 
@@ -97,7 +98,7 @@ public class ContactControllerWebMvcTest {
 
         // verify
         verify(userRepository).findByToken(VALID_TOKEN);
-        verify(contactService).create(getAuthenticatedUser(), request);
+        verify(contactService).create(user, request);
     }
 
     /**
@@ -115,7 +116,8 @@ public class ContactControllerWebMvcTest {
                 .firstName("Yoga")
                 .build();
 
-        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
+        User user = getAuthenticatedUser();
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
 
         mockContactServiceCreate(response);
 
@@ -138,7 +140,7 @@ public class ContactControllerWebMvcTest {
 
         // verify
         verify(userRepository).findByToken(VALID_TOKEN);
-        verify(contactService).create(getAuthenticatedUser(), request);
+        verify(contactService).create(user, request);
     }
 
     /**
@@ -155,7 +157,8 @@ public class ContactControllerWebMvcTest {
                 .email(email)
                 .build();
 
-        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
+        User user = getAuthenticatedUser();
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
 
         // act
         RestTestClient.ResponseSpec responseSpec = postCreate(VALID_TOKEN, request);
@@ -166,7 +169,7 @@ public class ContactControllerWebMvcTest {
 
         // verify
         verify(userRepository).findByToken(VALID_TOKEN);
-        verify(contactService).create(getAuthenticatedUser(), request);
+        verify(contactService).create(user, request);
     }
 
     /**
@@ -207,11 +210,12 @@ public class ContactControllerWebMvcTest {
     void testCreateContactValidTokenButTokenExpired() {
         // arrange
         // Override the fixture: the token exists but expired five minutes ago.
-        getAuthenticatedUser().setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
+        User user = getAuthenticatedUser();
+        user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
 
         CreateContactRequest request = validCreateContactRequest().build();
 
-        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
 
         // act
         RestTestClient.ResponseSpec responseSpec = postCreate(VALID_TOKEN, request);
@@ -684,7 +688,7 @@ public class ContactControllerWebMvcTest {
                 .firstName("Yoga")
                 .lastName("Harisistianugroho")
                 .email("yoga@example.com")
-                .phone("08123456789");
+                .phone("081234567896");
     }
 
     /**
@@ -791,7 +795,7 @@ public class ContactControllerWebMvcTest {
      * @param response the response the mocked service returns
      */
     private void mockContactServiceCreate(ContactResponse response) {
-        when(contactService.create(eq(getAuthenticatedUser()), any(CreateContactRequest.class)))
+        when(contactService.create(any(User.class), any(CreateContactRequest.class)))
                 .thenReturn(response);
     }
 

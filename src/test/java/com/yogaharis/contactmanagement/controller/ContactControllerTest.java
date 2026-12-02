@@ -2,6 +2,7 @@ package com.yogaharis.contactmanagement.controller;
 
 import com.yogaharis.contactmanagement.dto.ContactResponse;
 import com.yogaharis.contactmanagement.dto.CreateContactRequest;
+import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
 import com.yogaharis.contactmanagement.dto.WebResponse;
 import com.yogaharis.contactmanagement.entity.Contact;
 import com.yogaharis.contactmanagement.entity.User;
@@ -10,12 +11,14 @@ import com.yogaharis.contactmanagement.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -24,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -122,7 +126,7 @@ public class ContactControllerTest {
     @NullAndEmptySource
     void testCreateContactPersistsNullAndEmpty(String value) {
         // arrange
-        User user = getAuthenticatedUser();
+        getAuthenticatedUser();
 
         CreateContactRequest request = CreateContactRequest.builder()
                 .firstName("Yoga")
@@ -153,7 +157,555 @@ public class ContactControllerTest {
         assertNull(contact.getPhone());
     }
 
+    // ---------------------------------------------------------- UPDATE
+
+    @Test
+    void testUpdateContactSuccess() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        Contact contact = new Contact();
+        contact.setUser(user);
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081234567896");
+        Contact saved = contactRepository.save(contact);
+
+        UpdateContactRequest request = UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .lastName("Harisistianugroho Updated")
+                .email("yogaUpdated@example.com")
+                .phone("081234567891")
+                .build();
+
+        // act
+        WebResponse<ContactResponse> response = client.put()
+                .uri("/api/contacts/{contactId}", saved.getId())
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(new ParameterizedTypeReference<WebResponse<ContactResponse>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getErrors());
+
+        assertEquals(saved.getId(), response.getData().getId());
+        assertEquals(request.getFirstName(), response.getData().getFirstName());
+        assertEquals(request.getLastName(), response.getData().getLastName());
+        assertEquals(request.getEmail(), response.getData().getEmail());
+        assertEquals(request.getPhone(), response.getData().getPhone());
+
+        // verify
+        Contact contactDb = contactRepository.findById(saved.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+
+        assertEquals(user.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(saved.getId(), contactDb.getId());
+        assertEquals(request.getFirstName(), contactDb.getFirstName());
+        assertEquals(request.getLastName(), contactDb.getLastName());
+        assertEquals(request.getEmail(), contactDb.getEmail());
+        assertEquals(request.getPhone(), contactDb.getPhone());
+    }
+
+    @Test
+    void testUpdateContactWithOnlyFirstNameClearsOptionalFields() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        Contact contact = new Contact();
+        contact.setUser(user);
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081234567896");
+        Contact saved = contactRepository.save(contact);
+
+        UpdateContactRequest request = UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .build();
+
+        // act
+        WebResponse<ContactResponse> response = client.put()
+                .uri("/api/contacts/{contactId}", saved.getId())
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(new ParameterizedTypeReference<WebResponse<ContactResponse>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getErrors());
+
+        assertEquals(saved.getId(), response.getData().getId());
+        assertEquals(request.getFirstName(), response.getData().getFirstName());
+
+        assertNull(response.getData().getLastName());
+        assertNull(response.getData().getEmail());
+        assertNull(response.getData().getPhone());
+
+        // verify
+        Contact contactDb = contactRepository.findById(saved.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+
+        assertEquals(user.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(saved.getId(), contactDb.getId());
+        assertEquals(request.getFirstName(), contactDb.getFirstName());
+
+        assertNull(contactDb.getLastName());
+        assertNull(contactDb.getEmail());
+        assertNull(contactDb.getPhone());
+    }
+
+    @Test
+    void testUpdateContactNotFound() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        Contact contact = new Contact();
+        contact.setUser(user);
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081234567896");
+        Contact saved = contactRepository.save(contact);
+
+        UpdateContactRequest request = UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .lastName("Harisistianugroho Updated")
+                .email("yogaUpdated@example.com")
+                .phone("081234567891")
+                .build();
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", UUID.randomUUID().toString())
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
+
+        // verify
+        Contact contactDb = contactRepository.findById(saved.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+
+        assertEquals(user.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(saved.getId(), contactDb.getId());
+        assertEquals(saved.getFirstName(), contactDb.getFirstName());
+        assertEquals(saved.getLastName(), contactDb.getLastName());
+        assertEquals(saved.getEmail(), contactDb.getEmail());
+        assertEquals(saved.getPhone(), contactDb.getPhone());
+    }
+
+    @Test
+    void testUpdateContactOtherUserForbiddenAsNotFound() {
+        // arrange
+        User userA = new User();
+        userA.setUsername("JohnDoeA");
+        userA.setPassword("Hash-Password");
+        userA.setName("John Doe");
+        userA.setToken("Token-User-A");
+        userA.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(1)).toEpochMilli());
+        User savedUserA = userRepository.save(userA);
+
+        User userB = getAuthenticatedUser();
+
+        Contact contact = new Contact();
+        contact.setUser(userB);
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081234567896");
+        Contact savedContact = contactRepository.save(contact);
+
+        UpdateContactRequest request = UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .lastName("Harisistianugroho Updated")
+                .email("yogaUpdated@example.com")
+                .phone("081234567891")
+                .build();
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .header("X-API-TOKEN", savedUserA.getToken())
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
+
+        // verify
+        Contact contactDb = contactRepository.findById(savedContact.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+
+        assertEquals(userB.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(savedContact.getId(), contactDb.getId());
+        assertEquals(savedContact.getFirstName(), contactDb.getFirstName());
+        assertEquals(savedContact.getLastName(), contactDb.getLastName());
+        assertEquals(savedContact.getEmail(), contactDb.getEmail());
+        assertEquals(savedContact.getPhone(), contactDb.getPhone());
+    }
+
+    @Test
+    void testUpdateContactUnauthorizedWithoutHeader() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        Contact contact = new Contact();
+        contact.setUser(user);
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081234567896");
+        Contact savedContact = contactRepository.save(contact);
+
+        UpdateContactRequest request = UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .lastName("Harisistianugroho Updated")
+                .email("yogaUpdated@example.com")
+                .phone("081234567891")
+                .build();
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        Contact contactDb = contactRepository.findById(savedContact.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+
+        assertEquals(user.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(savedContact.getId(), contactDb.getId());
+        assertEquals(savedContact.getFirstName(), contactDb.getFirstName());
+        assertEquals(savedContact.getLastName(), contactDb.getLastName());
+        assertEquals(savedContact.getEmail(), contactDb.getEmail());
+        assertEquals(savedContact.getPhone(), contactDb.getPhone());
+    }
+
+    @Test
+    void testUpdateContactUnauthorizedUnknownToken() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        Contact contact = new Contact();
+        contact.setUser(user);
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081234567896");
+        Contact savedContact = contactRepository.save(contact);
+
+        UpdateContactRequest request = UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .lastName("Harisistianugroho Updated")
+                .email("yogaUpdated@example.com")
+                .phone("081234567891")
+                .build();
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .header("X-API-TOKEN", UUID.randomUUID().toString())
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        Contact contactDb = contactRepository.findById(savedContact.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+
+        assertEquals(user.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(savedContact.getId(), contactDb.getId());
+        assertEquals(savedContact.getFirstName(), contactDb.getFirstName());
+        assertEquals(savedContact.getLastName(), contactDb.getLastName());
+        assertEquals(savedContact.getEmail(), contactDb.getEmail());
+        assertEquals(savedContact.getPhone(), contactDb.getPhone());
+    }
+
+    @Test
+    void testUpdateContactUnauthorizedExpiredToken() {
+        // arrange
+        User user = getAuthenticatedUser();
+        user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
+        userRepository.save(user);
+
+        Contact contact = new Contact();
+        contact.setUser(user);
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081234567896");
+        Contact savedContact = contactRepository.save(contact);
+
+        UpdateContactRequest request = UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .lastName("Harisistianugroho Updated")
+                .email("yogaUpdated@example.com")
+                .phone("081234567891")
+                .build();
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .header("X-API-TOKEN", user.getToken())
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        Contact contactDb = contactRepository.findById(savedContact.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+
+        assertEquals(user.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(savedContact.getId(), contactDb.getId());
+        assertEquals(savedContact.getFirstName(), contactDb.getFirstName());
+        assertEquals(savedContact.getLastName(), contactDb.getLastName());
+        assertEquals(savedContact.getEmail(), contactDb.getEmail());
+        assertEquals(savedContact.getPhone(), contactDb.getPhone());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource({"invalidUpdateContactRequest"})
+    void testUpdateContactValidationFailed(String scenario, UpdateContactRequest request, String field, String message) {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        Contact contact = new Contact();
+        contact.setUser(user);
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081234567896");
+        Contact savedContact = contactRepository.save(contact);
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .header("X-API-TOKEN", user.getToken())
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
+        assertEquals("Request validation failed", response.getErrors().getMessage());
+        assertTrue(() -> response.getErrors().getDetails().stream()
+                .anyMatch(errorDetail -> errorDetail.getField().equals(field) && errorDetail.getMessage().equals(message)));
+
+        // verify
+        Contact contactDb = contactRepository.findById(savedContact.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+
+        assertEquals(user.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(savedContact.getId(), contactDb.getId());
+        assertEquals(savedContact.getFirstName(), contactDb.getFirstName());
+        assertEquals(savedContact.getLastName(), contactDb.getLastName());
+        assertEquals(savedContact.getEmail(), contactDb.getEmail());
+        assertEquals(savedContact.getPhone(), contactDb.getPhone());
+    }
+
+
     // ---------------------------------------------------------- HELPER
+    private static UpdateContactRequest.UpdateContactRequestBuilder validUpdateContactRequest(){
+        return UpdateContactRequest.builder()
+                .firstName("Yoga Updated")
+                .lastName("Harisistianugroho Updated")
+                .email("yogaUpdated@example.com")
+                .phone("081234567891");
+    }
+
+    private static Stream<Arguments> invalidUpdateContactRequest(){
+        String repeat101 = "a".repeat(101);
+        String repeat201 = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63)
+                + "." + "d".repeat(63) + ".com";
+
+        return Stream.of(
+                Arguments.of(
+                        "null first name",
+                        validUpdateContactRequest()
+                                .firstName(null)
+                                .build(),
+                        "firstName",
+                        "must not be blank"
+                ),
+                Arguments.of("empty first name",
+                        validUpdateContactRequest()
+                                .firstName("")
+                                .build(),
+                        "firstName",
+                        "must not be blank"
+                ),
+                Arguments.of(
+                        "blank first name",
+                        validUpdateContactRequest()
+                                .firstName("   ")
+                                .build(),
+                        "firstName",
+                        "must not be blank"
+                ),
+                Arguments.of(
+                        "long first name",
+                        validUpdateContactRequest()
+                                .firstName(repeat101)
+                                .build(),
+                        "firstName",
+                        "size must be between 0 and 100"
+                ),
+                Arguments.of(
+                        "long last name",
+                        validUpdateContactRequest()
+                                .lastName(repeat101)
+                                .build(),
+                        "lastName",
+                        "size must be between 0 and 100"
+                ),
+                Arguments.of(
+                        "long email",
+                        validUpdateContactRequest()
+                                .email(repeat201)
+                                .build(),
+                        "email",
+                        "size must be between 0 and 200"
+                ),
+                Arguments.of(
+                        "email wrong format",
+                        validUpdateContactRequest()
+                                .email("salah_format_email")
+                                .build(),
+                        "email",
+                        "must be a well-formed email address"
+                ),
+                Arguments.of(
+                        "blank email",
+                        validUpdateContactRequest()
+                                .email("  ")
+                                .build(),
+                        "email",
+                        "must be a well-formed email address"
+                ),
+                Arguments.of(
+                        "long phone",
+                        validUpdateContactRequest()
+                                .phone(repeat101)
+                                .build(),
+                        "phone",
+                        "size must be between 0 and 100"
+                )
+        );
+    }
 
     /**
      * Sends {@code POST /api/contacts} with {@link #VALID_TOKEN} and a JSON body.

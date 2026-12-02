@@ -444,6 +444,8 @@ public class ContactServiceTest {
 
         String contactId = "Contact-123";
 
+        Contact existingContact = getExistingContact(contactId, user);
+
         User anotherUser = getAuthenticatedAnotherUser();
 
         UpdateContactRequest request = validUpdateContactRequest().build();
@@ -455,6 +457,8 @@ public class ContactServiceTest {
         ResponseStatusException response = assertThrows(ResponseStatusException.class, () -> contactService.update(anotherUser, contactId, request));
 
         // assert
+        assertSame(user, existingContact.getUser());
+
         assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
         assertEquals("Contact is not found", response.getReason());
 
@@ -487,7 +491,7 @@ public class ContactServiceTest {
     private UpdateContactRequest.UpdateContactRequestBuilder validUpdateContactRequest(){
         return UpdateContactRequest.builder()
                 .firstName("Yoga Updated")
-                .lastName("Harisitianugroho Updated")
+                .lastName("Harisistianugroho Updated")
                 .email("yogaUpdated@example.com")
                 .phone("081234567891");
     }
