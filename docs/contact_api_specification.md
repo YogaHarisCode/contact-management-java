@@ -5,7 +5,7 @@ API Specification for Contact Management module in Contact Management Applicatio
 | # | Endpoint | Status |
 |---|---|---|
 | 1 | Create Contact (`POST /api/contacts`) | Implemented |
-| 2 | Update Contact (`PUT /api/contacts/{contactId}`) | Planned |
+| 2 | Update Contact (`PUT /api/contacts/{contactId}`) | Implemented |
 | 3 | Get Contact (`GET /api/contacts/{contactId}`) | Planned |
 | 4 | Search Contact (`GET /api/contacts`) | Planned |
 | 5 | Remove Contact (`DELETE /api/contacts/{contactId}`) | Planned |
@@ -135,10 +135,9 @@ Validation messages per field:
 
 ## 2. Update Contact
 
-> **Status: Planned, not implemented yet.** Error bodies below follow the standard error envelope used by the application.
+Update an existing contact of the authenticated user. The request replaces all contact fields.
 
-Update an existing contact details.
-
+* **Status**: Implemented
 * **URL**: `/api/contacts/{contactId}`
 * **Method**: `PUT`
 * **Headers**:
@@ -157,6 +156,21 @@ Update an existing contact details.
 }
 ```
 
+| Field | Required | Rules |
+|---|---|---|
+| `firstName` | Yes | Must not be blank. Max 100 characters |
+| `lastName` | No | Max 100 characters |
+| `email` | No | Max 200 characters. Must be a well-formed email address when present. A whitespace-only value is rejected |
+| `phone` | No | Max 100 characters |
+
+* All contact fields are replaced with the values in the request. An optional field that is left out or `null` clears the stored value.
+* Leading and trailing whitespace is removed from every field before saving.
+* An optional field that is left out, `null`, empty, or blank is stored as `null` and returned as `null`.
+* The contact `id` and its owner never change.
+* A contact that does not exist, or that belongs to another user, returns `404 Not Found`.
+* Authentication is checked before the body is validated, so an invalid token returns `401` even if the body is also invalid.
+* The body is validated before the contact is looked up, so an invalid body returns `400` even if the contact does not exist.
+
 ### Response
 
 #### Success (200 OK)
@@ -173,13 +187,39 @@ Update an existing contact details.
 }
 ```
 
-#### Not Found (404 Not Found)
+#### Bad Request (400 Bad Request): validation failed
 
 ```json
 {
   "errors": {
-    "code": "404 NOT_FOUND",
-    "message": "Contact is not found"
+    "code": "400 BAD_REQUEST",
+    "message": "Request validation failed",
+    "details": [
+      {
+        "field": "firstName",
+        "message": "must not be blank"
+      }
+    ]
+  }
+}
+```
+
+Validation messages per field:
+
+| Field | Violation | `message` |
+|---|---|---|
+| `firstName` | null, empty, or blank | `must not be blank` |
+| `firstName`, `lastName`, `phone` | more than 100 characters | `size must be between 0 and 100` |
+| `email` | more than 200 characters | `size must be between 0 and 200` |
+| `email` | not a well-formed address (including whitespace-only) | `must be a well-formed email address` |
+
+#### Bad Request (400 Bad Request): missing or malformed JSON body
+
+```json
+{
+  "errors": {
+    "code": "400 BAD_REQUEST",
+    "message": "Request body is missing or malformed"
   }
 }
 ```
@@ -191,6 +231,19 @@ Update an existing contact details.
   "errors": {
     "code": "401 UNAUTHORIZED",
     "message": "Unauthorized"
+  }
+}
+```
+
+#### Not Found (404 Not Found)
+
+Returned when no contact with the given ID exists, or when the contact belongs to another user.
+
+```json
+{
+  "errors": {
+    "code": "404 NOT_FOUND",
+    "message": "Contact is not found"
   }
 }
 ```

@@ -35,8 +35,11 @@ import static org.mockito.Mockito.*;
  * Web slice test ({@code @WebMvcTest}) for {@link ContactController}.
  *
  * <p>Only the web layer is loaded. {@link UserRepository} and {@link ContactService} are mocked,
- * so the test covers the HTTP contract of {@code POST /api/contacts}: token authentication,
- * request validation, JSON parsing, and the response envelope. No database is used.</p>
+ * so the test covers the HTTP contract of {@code POST /api/contacts} and
+ * {@code PUT /api/contacts/{contactId}}: token authentication, request validation, JSON parsing,
+ * and the response envelope. No database is used.</p>
+ *
+ * @author Yoga Harisistianugroho
  */
 @WebMvcTest(ContactController.class)
 @AutoConfigureRestTestClient
@@ -306,6 +309,11 @@ public class ContactControllerWebMvcTest {
 
     // ---------------------------------------------------------- UPDATE
 
+    /**
+     * Given a valid token and a valid body, {@code PUT /api/contacts/{contactId}} returns
+     * {@code 200 OK} with the updated contact in {@code data}; the authenticated user, the path
+     * ID, and the request body are forwarded to the service.
+     */
     @Test
     void testUpdateContactSuccess() {
         // arrange
@@ -356,6 +364,10 @@ public class ContactControllerWebMvcTest {
         verify(contactService).update(user, "Contact-123", request);
     }
 
+    /**
+     * A body with only {@code firstName} (optional fields {@code null}) is accepted and forwarded
+     * to the service; the optional fields are {@code null} in the response.
+     */
     @Test
     void testUpdateContactWithOnlyFirstNameSuccess() {
         // arrange
@@ -410,6 +422,15 @@ public class ContactControllerWebMvcTest {
         verify(contactService).update(user, "Contact-123", request);
     }
 
+    /**
+     * Each invalid update request is rejected with {@code 400 Bad Request} and a validation error
+     * that names the offending field. The service is never called.
+     *
+     * @param scenario the scenario name, used as the display name of the test
+     * @param request  the invalid request body
+     * @param field    the field expected in the error details
+     * @param message  the expected validation message for that field
+     */
     @ParameterizedTest(name = "{0}")
     @MethodSource({"invalidUpdateContactRequest"})
     void testUpdateContactValidationFailed(String scenario, UpdateContactRequest request, String field, String message) {
@@ -447,6 +468,10 @@ public class ContactControllerWebMvcTest {
         verify(contactService, never()).update(any(User.class), anyString(), any(UpdateContactRequest.class));
     }
 
+    /**
+     * A request without the {@code X-API-TOKEN} header is rejected with {@code 401 Unauthorized};
+     * neither the repository nor the service is touched.
+     */
     @Test
     void testUpdateContactUnauthorizedWithoutHeader() {
         // arrange
@@ -477,6 +502,10 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(userRepository, contactService);
     }
 
+    /**
+     * An empty {@code X-API-TOKEN} header is rejected with {@code 401 Unauthorized}; neither the
+     * repository nor the service is touched.
+     */
     @Test
     void testUpdateContactUnauthorizedBlankToken() {
         // arrange
@@ -508,6 +537,9 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(userRepository, contactService);
     }
 
+    /**
+     * A token that matches no user is rejected with {@code 401 Unauthorized} and the service is never called.
+     */
     @Test
     void testUpdateContactUnauthorizedUnknownToken() {
         // arrange
@@ -542,6 +574,10 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(contactService);
     }
 
+    /**
+     * A known token whose expiry time is in the past is rejected with {@code 401 Unauthorized}
+     * and the service is never called.
+     */
     @Test
     void testUpdateContactUnauthorizedExpiredToken() {
         // arrange
@@ -579,6 +615,10 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(contactService);
     }
 
+    /**
+     * Authentication wins over validation: an unknown token together with an invalid body
+     * ({@code firstName} is {@code null}) is answered with {@code 401}, not {@code 400}.
+     */
     @Test
     void testUpdateContactInvalidAuthenticationBeforeRequestValidation() {
         // arrange
@@ -617,9 +657,14 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(contactService);
     }
 
+    /**
+     * A truncated JSON body is rejected with {@code 400 Bad Request} and the generic
+     * "Request body is missing or malformed" message; the service is never called.
+     */
     @Test
     void testUpdateContactJsonMalformed() {
         // arrange
+        // Deliberately cut off after the "firstName" key, so it is not valid JSON.
         String brokenJson = "{\"firstName\": ";
 
         mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
@@ -651,6 +696,13 @@ public class ContactControllerWebMvcTest {
     }
 
     // ---------------------------------------------------------- HELPER
+
+    /**
+     * Starts a builder pre-filled with a fully valid update request, so a test can override just
+     * the field it cares about.
+     *
+     * @return a builder holding valid values for every field
+     */
     private static UpdateContactRequest.UpdateContactRequestBuilder validUpdateContactRequest(){
         return UpdateContactRequest.builder()
                 .firstName("Yoga Updated")
@@ -659,15 +711,22 @@ public class ContactControllerWebMvcTest {
                 .phone("081234567891");
     }
 
+    /**
+     * Provides the invalid-request scenarios for {@code testUpdateContactValidationFailed}.
+     *
+     * @return arguments of (scenario name, request, expected field, expected validation message)
+     */
     private static Stream<Arguments>  invalidUpdateContactRequest(){
         String repeat101 = "a".repeat(101);
+        // Well-formed email of 260 characters (local part 64, every domain label at most 63),
+        // so only @Size(max = 200) is violated and not the @Email format rule.
         String repeat201 = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63)
                 + "." + "d".repeat(63) + ".com";
 
         return Stream.of(
                 Arguments.of(
                         "null first name",
-                                validUpdateContactRequest()
+                        validUpdateContactRequest()
                                 .firstName(null)
                                 .build(),
                         "firstName",
@@ -739,6 +798,11 @@ public class ContactControllerWebMvcTest {
         );
     }
 
+    /**
+     * Creates a user whose token is {@link #VALID_TOKEN} and valid for one more day.
+     *
+     * @return an in-memory user that the stubbed token lookup can return
+     */
     private User getAuthenticatedUser(){
         User user = new User();
         user.setToken(VALID_TOKEN);

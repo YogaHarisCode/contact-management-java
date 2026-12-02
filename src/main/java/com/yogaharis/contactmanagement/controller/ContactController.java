@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.*;
  * <p>Every method that declares a {@link User} parameter is authenticated through the
  * {@code X-API-TOKEN} header by {@code UserArgumentResolver}; a missing, unknown, or expired
  * token is answered with {@code 401 Unauthorized} before the method runs.</p>
+ *
+ * @author Yoga Harisistianugroho
  */
 @RestController
 @RequiredArgsConstructor
@@ -44,6 +46,20 @@ public class ContactController {
         return WebResponse.<ContactResponse>builder().data(response).build();
     }
 
+    /**
+     * Updates an existing contact of the authenticated user ({@code PUT /api/contacts/{contactId}}).
+     *
+     * <p>Consumes and produces JSON. All contact fields are replaced with the values from the
+     * request body. Responds with {@code 200 OK}; authentication failures return {@code 401}
+     * (checked first, because {@code user} is declared before the body), validation failures and
+     * a missing or malformed body return {@code 400}, and a contact that does not exist or belongs
+     * to another user returns {@code 404}.</p>
+     *
+     * @param user      the authenticated user, resolved from the {@code X-API-TOKEN} header
+     * @param contactId the ID of the contact to update, taken from the URL path
+     * @param request   the new contact data, validated with {@code @Valid}
+     * @return a {@link WebResponse} whose {@code data} holds the updated contact
+     */
     @PutMapping(
             path = "api/contacts/{contactId}",
             consumes = MediaType.APPLICATION_JSON_VALUE,

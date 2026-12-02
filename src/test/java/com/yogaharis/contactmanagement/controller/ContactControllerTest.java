@@ -14,7 +14,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,7 +22,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.client.RestTestClient;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -37,8 +35,10 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>Boots the full Spring context with the {@code test} profile and the real database
  * ({@code contact_management_test}); nothing is mocked. It checks the whole flow of
- * {@code POST /api/contacts}: token authentication, service logic, and what is actually
- * persisted. Tables are emptied before each test.</p>
+ * {@code POST /api/contacts} and {@code PUT /api/contacts/{contactId}}: token authentication,
+ * service logic, and what is actually persisted. Tables are emptied before each test.</p>
+ *
+ * @author Yoga Harisistianugroho
  */
 @SpringBootTest
 @AutoConfigureRestTestClient
@@ -56,6 +56,9 @@ public class ContactControllerTest {
 
     private static final String VALID_TOKEN = "Valid-Token";
 
+    /**
+     * Empties both tables before each test so every test starts from a clean database.
+     */
     @BeforeEach
     void setUp() {
         // Contacts first: they hold a foreign key to users.
@@ -63,13 +66,14 @@ public class ContactControllerTest {
         userRepository.deleteAll();
     }
 
+    // ---------------------------------------------------------- CREATE
+
     /**
      * A created contact is persisted with a generated UUID ID and is linked to the
      * authenticated user.
      *
-     * <p>The test runs inside a test-managed transaction so the persistence context is shared
-     * with the request. This lets the lazy {@code contact.getUser()} be resolved and compared
-     * by identity with the user loaded from the repository.</p>
+     * <p>Ownership is verified by loading the contact and its owner from the database and
+     * comparing their usernames.</p>
      */
     @Test
     void testCreateContactPersistsContactWithGeneratedUuidAndValidOwner() {
@@ -113,7 +117,7 @@ public class ContactControllerTest {
 
         assertNotNull(userDb);
 
-        // Ownership: the contact points to the very same user entity as the one in the database.
+        // Ownership: the contact in the database points to the authenticated user.
         assertEquals(userDb.getUsername(), contact.getUser().getUsername());
     }
 
@@ -159,6 +163,10 @@ public class ContactControllerTest {
 
     // ---------------------------------------------------------- UPDATE
 
+    /**
+     * Given a contact saved for the authenticated user, {@code PUT /api/contacts/{contactId}}
+     * returns the new values and the same ID, and the new values are persisted in the database.
+     */
     @Test
     void testUpdateContactSuccess() {
         // arrange
@@ -218,6 +226,10 @@ public class ContactControllerTest {
         assertEquals(request.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * An update with only {@code firstName} replaces the contact: the previous optional values
+     * are cleared ({@code null}) in both the response and the database.
+     */
     @Test
     void testUpdateContactWithOnlyFirstNameClearsOptionalFields() {
         // arrange
@@ -276,6 +288,10 @@ public class ContactControllerTest {
         assertNull(contactDb.getPhone());
     }
 
+    /**
+     * Updating a contact ID that does not exist returns {@code 404 Not Found} and leaves the
+     * user's existing contact unchanged in the database.
+     */
     @Test
     void testUpdateContactNotFound() {
         // arrange
@@ -332,6 +348,10 @@ public class ContactControllerTest {
         assertEquals(saved.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * A user cannot update a contact owned by another user: the request is answered with
+     * {@code 404 Not Found} (the same as a missing contact) and the contact stays unchanged.
+     */
     @Test
     void testUpdateContactOwnedByAnotherUserReturnsNotFound() {
         // arrange
@@ -345,6 +365,7 @@ public class ContactControllerTest {
 
         User userB = getAuthenticatedUser();
 
+        // The contact belongs to user B, but the request is sent with user A's token.
         Contact contact = new Contact();
         contact.setUser(userB);
         contact.setFirstName("Yoga");
@@ -396,6 +417,10 @@ public class ContactControllerTest {
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * A request without the {@code X-API-TOKEN} header is rejected with {@code 401 Unauthorized}
+     * and the contact stays unchanged in the database.
+     */
     @Test
     void testUpdateContactUnauthorizedWithoutHeader() {
         // arrange
@@ -451,6 +476,10 @@ public class ContactControllerTest {
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * A token that matches no user is rejected with {@code 401 Unauthorized} and the contact
+     * stays unchanged in the database.
+     */
     @Test
     void testUpdateContactUnauthorizedUnknownToken() {
         // arrange
@@ -507,10 +536,15 @@ public class ContactControllerTest {
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * A token whose expiry time is in the past is rejected with {@code 401 Unauthorized} and
+     * the contact stays unchanged in the database.
+     */
     @Test
     void testUpdateContactUnauthorizedExpiredToken() {
         // arrange
         User user = getAuthenticatedUser();
+        // Override the fixture: the token exists but expired five minutes ago.
         user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
         userRepository.save(user);
 
@@ -565,6 +599,15 @@ public class ContactControllerTest {
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * Each invalid update request is rejected with {@code 400 Bad Request} and a validation
+     * error that names the offending field; the stored contact stays unchanged.
+     *
+     * @param scenario the scenario name, used as the display name of the test
+     * @param request  the invalid request body
+     * @param field    the field expected in the error details
+     * @param message  the expected validation message for that field
+     */
     @ParameterizedTest(name = "{0}")
     @MethodSource({"invalidUpdateContactRequest"})
     void testUpdateContactValidationFailed(String scenario, UpdateContactRequest request, String field, String message) {
@@ -618,6 +661,13 @@ public class ContactControllerTest {
     }
 
     // ---------------------------------------------------------- HELPER
+
+    /**
+     * Starts a builder pre-filled with a fully valid update request, so a test can override just
+     * the field it cares about.
+     *
+     * @return a builder holding valid values for every field
+     */
     private static UpdateContactRequest.UpdateContactRequestBuilder validUpdateContactRequest(){
         return UpdateContactRequest.builder()
                 .firstName("Yoga Updated")
@@ -626,8 +676,15 @@ public class ContactControllerTest {
                 .phone("081234567891");
     }
 
+    /**
+     * Provides the invalid-request scenarios for {@code testUpdateContactValidationFailed}.
+     *
+     * @return arguments of (scenario name, request, expected field, expected validation message)
+     */
     private static Stream<Arguments> invalidUpdateContactRequest(){
         String repeat101 = "a".repeat(101);
+        // Well-formed email of 260 characters (local part 64, every domain label at most 63),
+        // so only @Size(max = 200) is violated and not the @Email format rule.
         String repeat201 = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63)
                 + "." + "d".repeat(63) + ".com";
 

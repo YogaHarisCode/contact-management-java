@@ -28,8 +28,12 @@ import static org.mockito.Mockito.*;
  * Unit test for {@link ContactService}.
  *
  * <p>Runs with Mockito only (no Spring context, no database): {@link ContactRepository} is
- * mocked, so the test covers the service's own logic: building the {@link Contact},
- * trimming and normalizing fields, and mapping the saved entity to a {@link ContactResponse}.</p>
+ * mocked, so the test covers the service's own logic for creating and updating a contact:
+ * building or loading the {@link Contact}, trimming and normalizing fields, the not-found
+ * behavior when the contact is missing or owned by another user, and mapping the saved entity
+ * to a {@link ContactResponse}.</p>
+ *
+ * @author Yoga Harisistianugroho
  */
 @ExtendWith(MockitoExtension.class)
 public class ContactServiceTest {
@@ -191,6 +195,10 @@ public class ContactServiceTest {
 
     // ---------------------------------------------------------- UPDATE
 
+    /**
+     * Given an existing contact owned by the user and a request with all fields, the contact is
+     * looked up by owner and ID, saved with the new values, and the response mirrors them.
+     */
     @Test
     void testUpdateContactSuccess() {
         // arrange
@@ -206,6 +214,7 @@ public class ContactServiceTest {
         when(contactRepository.findByUserAndId(owner, contactId))
                 .thenReturn(Optional.of(existingContact));
 
+        // Echo the saved entity back, like the real repository does for an existing contact.
         when(contactRepository.save(any(Contact.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -230,6 +239,7 @@ public class ContactServiceTest {
 
         Contact savedContact = argumentCaptor.getValue();
 
+        // ID and owner stay the same; only the personal fields change.
         assertEquals(contactId, savedContact.getId());
 
         assertSame(owner, savedContact.getUser());
@@ -242,6 +252,10 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * Given a request with only {@code firstName}, the previous optional values are cleared
+     * ({@code null}) because an update replaces all fields.
+     */
     @Test
     void testUpdateContactWithOnlyFirstNameSuccess() {
         // arrange
@@ -298,6 +312,12 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * Optional fields that are empty or whitespace-only are normalized to {@code null} on update.
+     * The {@code null} case is covered by {@link #testUpdateContactWithOnlyFirstNameSuccess()}.
+     *
+     * @param value the raw value used for {@code lastName}, {@code email}, and {@code phone}
+     */
     @ParameterizedTest
     @ValueSource(strings = {"","   "})
     void testUpdateContactNormalizeOptionalFields(String value) {
@@ -355,6 +375,9 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * Leading and trailing whitespace is removed from every field on update, including {@code firstName}.
+     */
     @Test
     void testUpdateContactTrimsWhiteSpace() {
         // arrange
@@ -410,6 +433,10 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * When no contact with the given ID exists for the user, the service throws
+     * {@code 404 Not Found} ("Contact is not found") and nothing is saved.
+     */
     @Test
     void testUpdateContactNotFound() {
         // arrange
@@ -435,6 +462,10 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * A contact owned by one user cannot be updated by another user: the owner-scoped lookup
+     * finds nothing for the other user, so the service answers {@code 404 Not Found} and nothing is saved.
+     */
     @Test
     void testUpdateContactOwnedByAnotherUser() {
         // arrange
@@ -448,6 +479,7 @@ public class ContactServiceTest {
 
         UpdateContactRequest request = validUpdateContactRequest().build();
 
+        // The repository is queried by owner, so it finds nothing for the other user.
         when(contactRepository.findByUserAndId(anotherUser, contactId))
                 .thenReturn(Optional.empty());
 
@@ -468,12 +500,24 @@ public class ContactServiceTest {
 
     // ---------------------------------------------------------- HELPER
 
+    /**
+     * Creates a minimal in-memory {@link User} that stands in for a second, different user.
+     *
+     * @return a user with only the username ({@code user2}) set
+     */
     private User getAuthenticatedAnotherUser(){
         User user = new User();
         user.setUsername("user2");
         return user;
     }
 
+    /**
+     * Builds a contact as it would already exist in the database before an update.
+     *
+     * @param contactId the ID of the existing contact
+     * @param user      the owner of the existing contact
+     * @return a contact with fixed original values, the given ID, and the given owner
+     */
     private Contact getExistingContact(String contactId, User user){
         Contact contact = new Contact();
         contact.setId(contactId);
@@ -486,6 +530,12 @@ public class ContactServiceTest {
         return contact;
     }
 
+    /**
+     * Starts a builder pre-filled with a fully valid update request whose values differ from
+     * {@link #getExistingContact(String, User)}, so a test can override just the field it cares about.
+     *
+     * @return a builder holding valid values for every field
+     */
     private UpdateContactRequest.UpdateContactRequestBuilder validUpdateContactRequest(){
         return UpdateContactRequest.builder()
                 .firstName("Yoga Updated")
