@@ -2,20 +2,24 @@ package com.yogaharis.contactmanagement.service;
 
 import com.yogaharis.contactmanagement.dto.ContactResponse;
 import com.yogaharis.contactmanagement.dto.CreateContactRequest;
+import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
 import com.yogaharis.contactmanagement.entity.Contact;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.repository.ContactRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.UUID;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Business logic for managing contacts.
  *
- * <p>Currently supports creating a contact for an authenticated user.</p>
+ * <p>Currently supports creating a contact and updating an existing contact, both on behalf of
+ * an authenticated user.</p>
+ *
+ * @author Yoga Harisistianugroho
  */
 @Slf4j
 @Service
@@ -48,6 +52,45 @@ public class ContactService {
         Contact saved = contactRepository.save(contact);
 
         log.info("Success create contact: username={}, id={}", user.getUsername(), saved.getId());
+        return toContactResponse(saved);
+    }
+
+    /**
+     * Updates an existing contact that belongs to the given user.
+     *
+     * <p>The update replaces all contact fields with the values from the request. All text fields
+     * have leading and trailing whitespace removed. The optional fields ({@code lastName},
+     * {@code email}, {@code phone}) are stored as {@code null} when they are {@code null}, empty,
+     * or blank, so an optional field that is left out of the request clears its previous value.
+     * The contact ID and its owner never change.</p>
+     *
+     * @param user      the authenticated owner of the contact
+     * @param contactId the ID of the contact to update
+     * @param request   the validated contact data; {@code firstName} must not be {@code null}
+     * @return the updated contact
+     * @throws ResponseStatusException with status {@code 404 Not Found} and reason
+     *                                 "Contact is not found" if no contact with the given ID exists
+     *                                 for this user (including a contact owned by another user)
+     */
+    @Transactional
+    public ContactResponse update(User user, String contactId, UpdateContactRequest request){
+        // The lookup is scoped to the owner, so a contact of another user is reported as not found.
+        Contact contact = contactRepository.findByUserAndId(user, contactId)
+                .orElseThrow(() -> {
+                    log.warn("Contact is not found: username={}, contactId={}", user.getUsername(), contactId);
+                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found");
+                });
+
+        // firstName is never null here: @NotBlank on the request rejects it before the service is called.
+        contact.setFirstName(request.getFirstName().strip());
+        // Full replacement: an omitted optional field becomes null.
+        contact.setLastName(normalize(request.getLastName()));
+        contact.setEmail(normalize(request.getEmail()));
+        contact.setPhone(normalize(request.getPhone()));
+        Contact saved = contactRepository.save(contact);
+
+        log.info("Contact updated successfully: username={}, contactId={}", user.getUsername(), contactId);
+
         return toContactResponse(saved);
     }
 

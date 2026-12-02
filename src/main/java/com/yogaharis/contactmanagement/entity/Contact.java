@@ -49,10 +49,10 @@ public class Contact {
 
     /**
      * Owner of this contact, stored in the {@code username} foreign key column.
-     * Required. Loaded lazily, so the owner is fetched only when it is first accessed
-     * inside an open persistence context.
+     * Required. The association uses the JPA default fetch type for {@code @ManyToOne}
+     * (eager), since no {@code fetch} attribute is set.
      */
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne()
     @JoinColumn(name = "username", referencedColumnName = "username", nullable = false)
     private User user;
 }

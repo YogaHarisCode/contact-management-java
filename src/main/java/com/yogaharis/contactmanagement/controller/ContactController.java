@@ -2,15 +2,14 @@ package com.yogaharis.contactmanagement.controller;
 
 import com.yogaharis.contactmanagement.dto.ContactResponse;
 import com.yogaharis.contactmanagement.dto.CreateContactRequest;
+import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
 import com.yogaharis.contactmanagement.dto.WebResponse;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.service.ContactService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 /**
  * REST controller for contact endpoints under {@code /api/contacts}.
@@ -18,6 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>Every method that declares a {@link User} parameter is authenticated through the
  * {@code X-API-TOKEN} header by {@code UserArgumentResolver}; a missing, unknown, or expired
  * token is answered with {@code 401 Unauthorized} before the method runs.</p>
+ *
+ * @author Yoga Harisistianugroho
  */
 @RestController
 @RequiredArgsConstructor
@@ -42,6 +43,30 @@ public class ContactController {
     )
     public WebResponse<ContactResponse> create(User user, @Valid @RequestBody CreateContactRequest request){
         ContactResponse response = contactService.create(user, request);
+        return WebResponse.<ContactResponse>builder().data(response).build();
+    }
+
+    /**
+     * Updates an existing contact of the authenticated user ({@code PUT /api/contacts/{contactId}}).
+     *
+     * <p>Consumes and produces JSON. All contact fields are replaced with the values from the
+     * request body. Responds with {@code 200 OK}; authentication failures return {@code 401}
+     * (checked first, because {@code user} is declared before the body), validation failures and
+     * a missing or malformed body return {@code 400}, and a contact that does not exist or belongs
+     * to another user returns {@code 404}.</p>
+     *
+     * @param user      the authenticated user, resolved from the {@code X-API-TOKEN} header
+     * @param contactId the ID of the contact to update, taken from the URL path
+     * @param request   the new contact data, validated with {@code @Valid}
+     * @return a {@link WebResponse} whose {@code data} holds the updated contact
+     */
+    @PutMapping(
+            path = "api/contacts/{contactId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    public WebResponse<ContactResponse> update(User user, @PathVariable(value = "contactId") String contactId, @Valid @RequestBody UpdateContactRequest request){
+        ContactResponse response = contactService.update(user, contactId, request);
         return WebResponse.<ContactResponse>builder().data(response).build();
     }
 }
