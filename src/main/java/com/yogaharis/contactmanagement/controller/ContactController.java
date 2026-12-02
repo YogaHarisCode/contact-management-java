@@ -45,7 +45,7 @@ public class ContactController {
     }
 
     @PutMapping(
-            path = "api/contact/{contactId}",
+            path = "api/contacts/{contactId}",
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE
     )

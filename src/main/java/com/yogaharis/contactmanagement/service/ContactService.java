@@ -13,8 +13,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.UUID;
-
 /**
  * Business logic for managing contacts.
  *
@@ -68,7 +66,7 @@ public class ContactService {
         contact.setPhone(normalize(request.getPhone()));
         Contact saved = contactRepository.save(contact);
 
-        log.info("Contact update successfully: username={}, contactId={}", user.getUsername(), contactId);
+        log.info("Contact updated successfully: username={}, contactId={}", user.getUsername(), contactId);
 
         return toContactResponse(saved);
     }
