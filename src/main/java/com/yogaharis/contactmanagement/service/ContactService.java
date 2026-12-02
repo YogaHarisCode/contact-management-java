@@ -2,13 +2,16 @@ package com.yogaharis.contactmanagement.service;
 
 import com.yogaharis.contactmanagement.dto.ContactResponse;
 import com.yogaharis.contactmanagement.dto.CreateContactRequest;
+import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
 import com.yogaharis.contactmanagement.entity.Contact;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.repository.ContactRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
@@ -48,6 +51,25 @@ public class ContactService {
         Contact saved = contactRepository.save(contact);
 
         log.info("Success create contact: username={}, id={}", user.getUsername(), saved.getId());
+        return toContactResponse(saved);
+    }
+
+    @Transactional
+    public ContactResponse update(User user, String contactId, UpdateContactRequest request){
+        Contact contact = contactRepository.findByUserAndId(user, contactId)
+                .orElseThrow(() -> {
+                    log.warn("Contact is not found: username={}, contactId={}", user.getUsername(), contactId);
+                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found");
+                });
+
+        contact.setFirstName(request.getFirstName().strip());
+        contact.setLastName(normalize(request.getLastName()));
+        contact.setEmail(normalize(request.getEmail()));
+        contact.setPhone(normalize(request.getPhone()));
+        Contact saved = contactRepository.save(contact);
+
+        log.info("Contact update successfully: username={}, contactId={}", user.getUsername(), contactId);
+
         return toContactResponse(saved);
     }
 

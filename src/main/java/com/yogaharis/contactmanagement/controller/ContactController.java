@@ -2,15 +2,14 @@ package com.yogaharis.contactmanagement.controller;
 
 import com.yogaharis.contactmanagement.dto.ContactResponse;
 import com.yogaharis.contactmanagement.dto.CreateContactRequest;
+import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
 import com.yogaharis.contactmanagement.dto.WebResponse;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.service.ContactService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 /**
  * REST controller for contact endpoints under {@code /api/contacts}.
@@ -42,6 +41,16 @@ public class ContactController {
     )
     public WebResponse<ContactResponse> create(User user, @Valid @RequestBody CreateContactRequest request){
         ContactResponse response = contactService.create(user, request);
+        return WebResponse.<ContactResponse>builder().data(response).build();
+    }
+
+    @PutMapping(
+            path = "api/contact/{contactId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    public WebResponse<ContactResponse> update(User user, @PathVariable(value = "contactId") String contactId, @Valid @RequestBody UpdateContactRequest request){
+        ContactResponse response = contactService.update(user, contactId, request);
         return WebResponse.<ContactResponse>builder().data(response).build();
     }
 }
