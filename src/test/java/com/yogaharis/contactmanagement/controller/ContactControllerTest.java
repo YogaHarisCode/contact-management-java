@@ -35,8 +35,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>Boots the full Spring context with the {@code test} profile and the real database
  * ({@code contact_management_test}); nothing is mocked. It checks the whole flow of
- * {@code POST /api/contacts} and {@code PUT /api/contacts/{contactId}}: token authentication,
- * service logic, and what is actually persisted. Tables are emptied before each test.</p>
+ * {@code POST /api/contacts}, {@code PUT /api/contacts/{contactId}}, and
+ * {@code GET /api/contacts/{contactId}}: token authentication, service logic, and what is
+ * actually persisted. Tables are emptied before each test.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -662,6 +663,11 @@ public class ContactControllerTest {
 
     // ---------------------------------------------------------- GET
 
+    /**
+     * Given a contact saved for the authenticated user, {@code GET /api/contacts/{contactId}}
+     * returns {@code 200 OK} with the stored values, and the contact in the database stays
+     * linked to its owner.
+     */
     @Test
     void testGetContactSuccess() {
         // arrange
@@ -707,6 +713,10 @@ public class ContactControllerTest {
         assertEquals(user.getUsername(), contactDb.getUser().getUsername());
     }
 
+    /**
+     * Requesting a contact ID that does not exist returns {@code 404 Not Found} and leaves the
+     * user's existing contact unchanged in the database.
+     */
     @Test
     void testGetContactNotFound() {
         // arrange
@@ -754,6 +764,11 @@ public class ContactControllerTest {
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * A user cannot read a contact owned by another user: the request is answered with
+     * {@code 404 Not Found} (the same as a missing contact) and the other user's contact stays
+     * unchanged.
+     */
     @Test
     void testGetContactOtherUser() {
         // arrange
@@ -784,6 +799,7 @@ public class ContactControllerTest {
         Contact savedContactB = contactRepository.save(contactB);
 
         // act
+        // The request is sent with user A's token for a contact that belongs to user B.
         WebResponse<Void> response = client.get()
                 .uri("/api/contacts/{contactId}", savedContactB.getId())
                 .header("X-API-TOKEN", VALID_TOKEN)
@@ -817,6 +833,10 @@ public class ContactControllerTest {
         assertEquals(savedContactB.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * A request without the {@code X-API-TOKEN} header is rejected with {@code 401 Unauthorized}
+     * and the contact stays unchanged in the database.
+     */
     @Test
     void testGetContactUnauthorizedMissingToken() {
         // arrange
@@ -863,6 +883,10 @@ public class ContactControllerTest {
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * A token that matches no user is rejected with {@code 401 Unauthorized} and the contact
+     * stays unchanged in the database.
+     */
     @Test
     void testGetContactUnauthorizedInvalidToken() {
         // arrange
@@ -910,10 +934,15 @@ public class ContactControllerTest {
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * A token whose expiry time is in the past is rejected with {@code 401 Unauthorized} and
+     * the contact stays unchanged in the database.
+     */
     @Test
     void testGetContactUnauthorizedExpiredToken() {
         // arrange
         User user = getAuthenticatedUser();
+        // Override the fixture: the token exists but expired one minute ago.
         user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(1)).toEpochMilli());
         userRepository.save(user);
 

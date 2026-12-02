@@ -36,9 +36,10 @@ import static org.mockito.Mockito.*;
  * Web slice test ({@code @WebMvcTest}) for {@link ContactController}.
  *
  * <p>Only the web layer is loaded. {@link UserRepository} and {@link ContactService} are mocked,
- * so the test covers the HTTP contract of {@code POST /api/contacts} and
- * {@code PUT /api/contacts/{contactId}}: token authentication, request validation, JSON parsing,
- * and the response envelope. No database is used.</p>
+ * so the test covers the HTTP contract of {@code POST /api/contacts},
+ * {@code PUT /api/contacts/{contactId}}, and {@code GET /api/contacts/{contactId}}: token
+ * authentication, request validation, JSON parsing, and the response envelope. No database is
+ * used.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -698,6 +699,10 @@ public class ContactControllerWebMvcTest {
 
     // ---------------------------------------------------------- GET
 
+    /**
+     * Given a valid token, {@code GET /api/contacts/{contactId}} returns {@code 200 OK} with the
+     * contact in {@code data}; the authenticated user and the path ID are forwarded to the service.
+     */
     @Test
     void testGetContactSuccess() {
         // arrange
@@ -747,6 +752,10 @@ public class ContactControllerWebMvcTest {
         verify(contactService).get(user, contactId);
     }
 
+    /**
+     * A request without the {@code X-API-TOKEN} header is rejected with {@code 401 Unauthorized};
+     * neither the repository nor the service is touched.
+     */
     @Test
     void testGetContactUnauthorizedMissingToken() {
         // act
@@ -772,6 +781,10 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(userRepository, contactService);
     }
 
+    /**
+     * A whitespace-only {@code X-API-TOKEN} header is rejected with {@code 401 Unauthorized};
+     * neither the repository nor the service is touched.
+     */
     @Test
     void testGetContactUnauthorizedBlankToken() {
         // act
@@ -798,6 +811,9 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(userRepository, contactService);
     }
 
+    /**
+     * A token that matches no user is rejected with {@code 401 Unauthorized} and the service is never called.
+     */
     @Test
     void testGetContactUnauthorizedInvalidToken() {
         // arrange
@@ -829,6 +845,10 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(contactService);
     }
 
+    /**
+     * A known token whose expiry time is in the past is rejected with {@code 401 Unauthorized}
+     * and the service is never called.
+     */
     @Test
     void testGetContactUnauthorizedExpiredToken() {
         // arrange
@@ -863,6 +883,10 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(contactService);
     }
 
+    /**
+     * When the service reports {@code 404 Not Found} (the contact does not exist or belongs to
+     * another user), the endpoint answers {@code 404} with the standard error body.
+     */
     @Test
     void testGetContactNotFound() {
         // arrange

@@ -28,10 +28,10 @@ import static org.mockito.Mockito.*;
  * Unit test for {@link ContactService}.
  *
  * <p>Runs with Mockito only (no Spring context, no database): {@link ContactRepository} is
- * mocked, so the test covers the service's own logic for creating and updating a contact:
- * building or loading the {@link Contact}, trimming and normalizing fields, the not-found
- * behavior when the contact is missing or owned by another user, and mapping the saved entity
- * to a {@link ContactResponse}.</p>
+ * mocked, so the test covers the service's own logic for creating, updating, and retrieving a
+ * contact: building or loading the {@link Contact}, trimming and normalizing fields, the
+ * not-found behavior when the contact is missing or owned by another user, and mapping the
+ * entity to a {@link ContactResponse}.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -500,6 +500,10 @@ public class ContactServiceTest {
 
     // ---------------------------------------------------------- GET
 
+    /**
+     * Given an existing contact owned by the user, the contact is looked up by owner and ID and
+     * the response mirrors its stored values. Nothing is saved.
+     */
     @Test
     void testGetContactSuccess() {
         // arrange
@@ -527,6 +531,10 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * When no contact with the given ID exists for the user, the service throws
+     * {@code 404 Not Found} ("Contact is not found").
+     */
     @Test
     void testGetContactNotFound() {
         // arrange
@@ -549,6 +557,11 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * A contact owned by one user cannot be read by another user: the owner-scoped lookup finds
+     * nothing for the other user, so the service answers {@code 404 Not Found}, the same as for
+     * a missing contact.
+     */
     @Test
     void testGetContactOtherUser() {
         // arrange
@@ -560,6 +573,7 @@ public class ContactServiceTest {
 
         User anotherUser = getAuthenticatedAnotherUser();
 
+        // The repository is queried by owner, so it finds nothing for the other user.
         when(contactRepository.findByUserAndId(anotherUser, contactId))
                 .thenReturn(Optional.empty());
 
