@@ -7,8 +7,6 @@ import com.yogaharis.contactmanagement.dto.WebResponse;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.repository.UserRepository;
 import com.yogaharis.contactmanagement.service.ContactService;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -578,6 +576,77 @@ public class ContactControllerWebMvcTest {
 
         // verify
         verify(userRepository).findByToken(VALID_TOKEN);
+        verifyNoInteractions(contactService);
+    }
+
+    @Test
+    void testUpdateContactInvalidAuthenticationBeforeRequestValidation() {
+        // arrange
+        UpdateContactRequest request = validUpdateContactRequest()
+                .firstName(null)
+                .build();
+
+        mockUserRepositoryFindByToken(null, "INVALID-TOKEN");
+
+        // act
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .header("X-API-TOKEN", "INVALID-TOKEN")
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {})
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+        assertNull(response.getData());
+
+        assertEquals(
+                HttpStatus.UNAUTHORIZED.toString(),
+                response.getErrors().getCode()
+        );
+
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verify(userRepository).findByToken("INVALID-TOKEN");
+        verifyNoInteractions(contactService);
+    }
+
+    @Test
+    void testUpdateContactJsonMalformed() {
+        // arrange
+        String brokenJson = "{\"firstName\": ";
+
+        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
+
+        // act & assert
+        WebResponse<Void> response = client.put()
+                .uri("/api/contacts/{contactId}", "Contact-123")
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(brokenJson)
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
+        assertEquals("Request body is missing or malformed", response.getErrors().getMessage());
+
+        // verify
         verifyNoInteractions(contactService);
     }
 

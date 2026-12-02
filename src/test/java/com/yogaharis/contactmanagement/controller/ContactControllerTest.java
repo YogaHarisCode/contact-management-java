@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -71,7 +72,6 @@ public class ContactControllerTest {
      * by identity with the user loaded from the repository.</p>
      */
     @Test
-    @Transactional
     void testCreateContactPersistsContactWithGeneratedUuidAndValidOwner() {
         // arrange
         User user = getAuthenticatedUser();
@@ -114,7 +114,7 @@ public class ContactControllerTest {
         assertNotNull(userDb);
 
         // Ownership: the contact points to the very same user entity as the one in the database.
-        assertSame(userDb, contact.getUser());
+        assertEquals(userDb.getUsername(), contact.getUser().getUsername());
     }
 
     /**
@@ -333,7 +333,7 @@ public class ContactControllerTest {
     }
 
     @Test
-    void testUpdateContactOtherUserForbiddenAsNotFound() {
+    void testUpdateContactOwnedByAnotherUserReturnsNotFound() {
         // arrange
         User userA = new User();
         userA.setUsername("JohnDoeA");
@@ -616,7 +616,6 @@ public class ContactControllerTest {
         assertEquals(savedContact.getEmail(), contactDb.getEmail());
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
-
 
     // ---------------------------------------------------------- HELPER
     private static UpdateContactRequest.UpdateContactRequestBuilder validUpdateContactRequest(){

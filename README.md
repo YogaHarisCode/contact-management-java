@@ -610,7 +610,10 @@ The code is organized by layer.
 contact-management-java/
 ├── pom.xml
 ├── README.md
-├── API-SPEC.md
+├── docs/
+|   ├── address_api_specification.md
+|   ├── contact_api_specification.md
+|   └── user_api_specification.md
 └── src/
     ├── main/
     │   ├── java/com/yogaharis/contactmanagement/

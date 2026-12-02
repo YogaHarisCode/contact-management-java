@@ -18,8 +18,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -198,33 +196,33 @@ public class ContactServiceTest {
         // arrange
         User owner = getAuthenticatedUser();
 
-        String contactId = "Contact-123";
+        String contactId = UUID.randomUUID().toString();
 
         Contact existingContact = getExistingContact(contactId, owner);
 
         UpdateContactRequest request = validUpdateContactRequest()
                 .build();
 
-        when(contactRepository.findByUserAndId(owner, "Contact-123"))
+        when(contactRepository.findByUserAndId(owner, contactId))
                 .thenReturn(Optional.of(existingContact));
 
         when(contactRepository.save(any(Contact.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // act
-        ContactResponse response = contactService.update(owner, "Contact-123", request);
+        ContactResponse response = contactService.update(owner, contactId, request);
 
         // assert
         assertNotNull(response);
 
-        assertEquals("Contact-123", response.getId());
+        assertEquals(contactId, response.getId());
         assertEquals(request.getFirstName(), response.getFirstName());
         assertEquals(request.getLastName(), response.getLastName());
         assertEquals(request.getEmail(), response.getEmail());
         assertEquals(request.getPhone(), response.getPhone());
 
         // verify
-        verify(contactRepository).findByUserAndId(owner, "Contact-123");
+        verify(contactRepository).findByUserAndId(owner, contactId);
 
         ArgumentCaptor<Contact> argumentCaptor = ArgumentCaptor.forClass(Contact.class);
 
@@ -249,7 +247,7 @@ public class ContactServiceTest {
         // arrange
         User owner = getAuthenticatedUser();
 
-        String contactId = "Contact-123";
+        String contactId = UUID.randomUUID().toString();
 
         Contact existingContact = getExistingContact(contactId, owner);
 
@@ -259,19 +257,19 @@ public class ContactServiceTest {
                 .phone(null)
                 .build();
 
-        when(contactRepository.findByUserAndId(owner, "Contact-123"))
+        when(contactRepository.findByUserAndId(owner, contactId))
                 .thenReturn(Optional.of(existingContact));
 
         when(contactRepository.save(any(Contact.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // act
-        ContactResponse response = contactService.update(owner, "Contact-123", request);
+        ContactResponse response = contactService.update(owner, contactId, request);
 
         // assert
         assertNotNull(response);
 
-        assertEquals("Contact-123", response.getId());
+        assertEquals(contactId, response.getId());
         assertEquals(request.getFirstName(), response.getFirstName());
 
         assertNull(response.getLastName());
@@ -279,7 +277,7 @@ public class ContactServiceTest {
         assertNull(response.getPhone());
 
         // verify
-        verify(contactRepository).findByUserAndId(owner, "Contact-123");
+        verify(contactRepository).findByUserAndId(owner, contactId);
 
         ArgumentCaptor<Contact> argumentCaptor = ArgumentCaptor.forClass(Contact.class);
 
@@ -306,7 +304,7 @@ public class ContactServiceTest {
         // arrange
         User owner = getAuthenticatedUser();
 
-        String contactId = "Contact-123";
+        String contactId = UUID.randomUUID().toString();
 
         Contact existingContact = getExistingContact(contactId, owner);
 
@@ -316,19 +314,19 @@ public class ContactServiceTest {
                 .phone(value)
                 .build();
 
-        when(contactRepository.findByUserAndId(owner, "Contact-123"))
+        when(contactRepository.findByUserAndId(owner, contactId))
                 .thenReturn(Optional.of(existingContact));
 
         when(contactRepository.save(any(Contact.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // act
-        ContactResponse response = contactService.update(owner, "Contact-123", request);
+        ContactResponse response = contactService.update(owner, contactId, request);
 
         // assert
         assertNotNull(response);
 
-        assertEquals("Contact-123", response.getId());
+        assertEquals(contactId, response.getId());
         assertEquals(request.getFirstName(), response.getFirstName());
 
         assertNull(response.getLastName());
@@ -336,7 +334,7 @@ public class ContactServiceTest {
         assertNull(response.getPhone());
 
         // verify
-        verify(contactRepository).findByUserAndId(owner, "Contact-123");
+        verify(contactRepository).findByUserAndId(owner, contactId);
 
         ArgumentCaptor<Contact> argumentCaptor = ArgumentCaptor.forClass(Contact.class);
 
@@ -362,7 +360,7 @@ public class ContactServiceTest {
         // arrange
         User owner = getAuthenticatedUser();
 
-        String contactId = "Contact-123";
+        String contactId = UUID.randomUUID().toString();
 
         Contact existingContact = getExistingContact(contactId, owner);
 
@@ -373,26 +371,26 @@ public class ContactServiceTest {
                 .phone(" 081234567891 ")
                 .build();
 
-        when(contactRepository.findByUserAndId(owner, "Contact-123"))
+        when(contactRepository.findByUserAndId(owner, contactId))
                 .thenReturn(Optional.of(existingContact));
 
         when(contactRepository.save(any(Contact.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // act
-        ContactResponse response = contactService.update(owner, "Contact-123", request);
+        ContactResponse response = contactService.update(owner, contactId, request);
 
         // assert
         assertNotNull(response);
 
-        assertEquals("Contact-123", response.getId());
+        assertEquals(contactId, response.getId());
         assertEquals("Yoga Updated", response.getFirstName());
         assertEquals("Harisistianugroho Updated", response.getLastName());
         assertEquals("yogaUpdated@example.com", response.getEmail());
         assertEquals("081234567891", response.getPhone());
 
         // verify
-        verify(contactRepository).findByUserAndId(owner, "Contact-123");
+        verify(contactRepository).findByUserAndId(owner, contactId);
 
         ArgumentCaptor<Contact> argumentCaptor = ArgumentCaptor.forClass(Contact.class);
 
@@ -417,7 +415,7 @@ public class ContactServiceTest {
         // arrange
         User user = getAuthenticatedUser();
 
-        String contactId = "Contact-123";
+        String contactId = UUID.randomUUID().toString();
 
         UpdateContactRequest request = validUpdateContactRequest().build();
 
@@ -442,7 +440,7 @@ public class ContactServiceTest {
         // arrange
         User user = getAuthenticatedUser();
 
-        String contactId = "Contact-123";
+        String contactId = UUID.randomUUID().toString();
 
         Contact existingContact = getExistingContact(contactId, user);
 

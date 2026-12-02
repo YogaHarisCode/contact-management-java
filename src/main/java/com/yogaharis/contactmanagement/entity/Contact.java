@@ -52,7 +52,7 @@ public class Contact {
      * Required. Loaded lazily, so the owner is fetched only when it is first accessed
      * inside an open persistence context.
      */
-    @ManyToOne()
+    @ManyToOne
     @JoinColumn(name = "username", referencedColumnName = "username", nullable = false)
     private User user;
 }
