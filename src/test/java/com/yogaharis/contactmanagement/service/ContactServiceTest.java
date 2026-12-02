@@ -498,6 +498,87 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    // ---------------------------------------------------------- GET
+
+    @Test
+    void testGetContactSuccess() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        String contactId = UUID.randomUUID().toString();
+
+        Contact existingContact = getExistingContact(contactId, user);
+
+        when(contactRepository.findByUserAndId(user, contactId))
+                .thenReturn(Optional.of(existingContact));
+
+        // act
+        ContactResponse response = contactService.get(user, contactId);
+
+        // assert
+        assertEquals(existingContact.getId(), response.getId());
+        assertEquals(existingContact.getFirstName(), response.getFirstName());
+        assertEquals(existingContact.getLastName(), response.getLastName());
+        assertEquals(existingContact.getEmail(), response.getEmail());
+        assertEquals(existingContact.getPhone(), response.getPhone());
+
+        // verify
+        verify(contactRepository).findByUserAndId(user, contactId);
+        verifyNoMoreInteractions(contactRepository);
+    }
+
+    @Test
+    void testGetContactNotFound() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        String contactId = UUID.randomUUID().toString();
+
+        when(contactRepository.findByUserAndId(user, contactId))
+                .thenReturn(Optional.empty());
+
+        // act
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class, () -> contactService.get(user, contactId));
+
+        // assert
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals("Contact not found", exception.getReason());
+
+        // verify
+        verify(contactRepository).findByUserAndId(user, contactId);
+        verifyNoMoreInteractions(contactRepository);
+    }
+
+    @Test
+    void testGetContactOtherUser() {
+        // arrange
+        User owner = getAuthenticatedUser();
+
+        String contactId = UUID.randomUUID().toString();
+
+        Contact existingContact = getExistingContact(contactId, owner);
+
+        User anotherUser = getAuthenticatedAnotherUser();
+
+        when(contactRepository.findByUserAndId(anotherUser, contactId))
+                .thenReturn(Optional.empty());
+
+        // act
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class, () -> contactService.get(anotherUser, contactId));
+
+        // assert
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals("Contact not found", exception.getReason());
+
+        assertSame(owner, existingContact.getUser());
+        assertNotSame(anotherUser, existingContact.getUser());
+
+        // verify
+        verify(contactRepository).findByUserAndId(anotherUser, contactId);
+        verifyNoMoreInteractions(contactRepository);
+    }
+
+
     // ---------------------------------------------------------- HELPER
 
     /**
