@@ -69,4 +69,24 @@ public class ContactController {
         ContactResponse response = contactService.update(user, contactId, request);
         return WebResponse.<ContactResponse>builder().data(response).build();
     }
+
+    /**
+     * Retrieves a single contact of the authenticated user ({@code GET /api/contacts/{contactId}}).
+     *
+     * <p>Produces JSON and takes no request body. Responds with {@code 200 OK}; authentication
+     * failures return {@code 401}, and a contact that does not exist or belongs to another user
+     * returns {@code 404}.</p>
+     *
+     * @param user      the authenticated user, resolved from the {@code X-API-TOKEN} header
+     * @param contactId the ID of the contact to retrieve, taken from the URL path
+     * @return a {@link WebResponse} whose {@code data} holds the requested contact
+     */
+    @GetMapping(
+            path = "/api/contacts/{contactId}",
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    public WebResponse<ContactResponse> get(User user, @PathVariable("contactId") String contactId){
+        ContactResponse response = contactService.get(user, contactId);
+        return WebResponse.<ContactResponse>builder().data(response).build();
+    }
 }

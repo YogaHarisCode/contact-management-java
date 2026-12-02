@@ -28,10 +28,10 @@ import static org.mockito.Mockito.*;
  * Unit test for {@link ContactService}.
  *
  * <p>Runs with Mockito only (no Spring context, no database): {@link ContactRepository} is
- * mocked, so the test covers the service's own logic for creating and updating a contact:
- * building or loading the {@link Contact}, trimming and normalizing fields, the not-found
- * behavior when the contact is missing or owned by another user, and mapping the saved entity
- * to a {@link ContactResponse}.</p>
+ * mocked, so the test covers the service's own logic for creating, updating, and retrieving a
+ * contact: building or loading the {@link Contact}, trimming and normalizing fields, the
+ * not-found behavior when the contact is missing or owned by another user, and mapping the
+ * entity to a {@link ContactResponse}.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -497,6 +497,101 @@ public class ContactServiceTest {
         verify(contactRepository, never()).save(any(Contact.class));
         verifyNoMoreInteractions(contactRepository);
     }
+
+    // ---------------------------------------------------------- GET
+
+    /**
+     * Given an existing contact owned by the user, the contact is looked up by owner and ID and
+     * the response mirrors its stored values. Nothing is saved.
+     */
+    @Test
+    void testGetContactSuccess() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        String contactId = UUID.randomUUID().toString();
+
+        Contact existingContact = getExistingContact(contactId, user);
+
+        when(contactRepository.findByUserAndId(user, contactId))
+                .thenReturn(Optional.of(existingContact));
+
+        // act
+        ContactResponse response = contactService.get(user, contactId);
+
+        // assert
+        assertEquals(existingContact.getId(), response.getId());
+        assertEquals(existingContact.getFirstName(), response.getFirstName());
+        assertEquals(existingContact.getLastName(), response.getLastName());
+        assertEquals(existingContact.getEmail(), response.getEmail());
+        assertEquals(existingContact.getPhone(), response.getPhone());
+
+        // verify
+        verify(contactRepository).findByUserAndId(user, contactId);
+        verifyNoMoreInteractions(contactRepository);
+    }
+
+    /**
+     * When no contact with the given ID exists for the user, the service throws
+     * {@code 404 Not Found} ("Contact is not found").
+     */
+    @Test
+    void testGetContactNotFound() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        String contactId = UUID.randomUUID().toString();
+
+        when(contactRepository.findByUserAndId(user, contactId))
+                .thenReturn(Optional.empty());
+
+        // act
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class, () -> contactService.get(user, contactId));
+
+        // assert
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals("Contact is not found", exception.getReason());
+
+        // verify
+        verify(contactRepository).findByUserAndId(user, contactId);
+        verifyNoMoreInteractions(contactRepository);
+    }
+
+    /**
+     * A contact owned by one user cannot be read by another user: the owner-scoped lookup finds
+     * nothing for the other user, so the service answers {@code 404 Not Found}, the same as for
+     * a missing contact.
+     */
+    @Test
+    void testGetContactOtherUser() {
+        // arrange
+        User owner = getAuthenticatedUser();
+
+        String contactId = UUID.randomUUID().toString();
+
+        Contact existingContact = getExistingContact(contactId, owner);
+
+        User anotherUser = getAuthenticatedAnotherUser();
+
+        // The repository is queried by owner, so it finds nothing for the other user.
+        when(contactRepository.findByUserAndId(anotherUser, contactId))
+                .thenReturn(Optional.empty());
+
+        // act
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class, () -> contactService.get(anotherUser, contactId));
+
+        // assert
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals("Contact is not found", exception.getReason());
+
+        assertSame(owner, existingContact.getUser());
+        assertNotSame(anotherUser, existingContact.getUser());
+
+        // verify
+        verify(contactRepository).findByUserAndId(anotherUser, contactId);
+        verifyNoMoreInteractions(contactRepository);
+    }
+
 
     // ---------------------------------------------------------- HELPER
 

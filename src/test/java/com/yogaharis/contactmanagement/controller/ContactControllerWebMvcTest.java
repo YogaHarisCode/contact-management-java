@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.client.RestTestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -35,9 +36,10 @@ import static org.mockito.Mockito.*;
  * Web slice test ({@code @WebMvcTest}) for {@link ContactController}.
  *
  * <p>Only the web layer is loaded. {@link UserRepository} and {@link ContactService} are mocked,
- * so the test covers the HTTP contract of {@code POST /api/contacts} and
- * {@code PUT /api/contacts/{contactId}}: token authentication, request validation, JSON parsing,
- * and the response envelope. No database is used.</p>
+ * so the test covers the HTTP contract of {@code POST /api/contacts},
+ * {@code PUT /api/contacts/{contactId}}, and {@code GET /api/contacts/{contactId}}: token
+ * authentication, request validation, JSON parsing, and the response envelope. No database is
+ * used.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -694,6 +696,235 @@ public class ContactControllerWebMvcTest {
         // verify
         verifyNoInteractions(contactService);
     }
+
+    // ---------------------------------------------------------- GET
+
+    /**
+     * Given a valid token, {@code GET /api/contacts/{contactId}} returns {@code 200 OK} with the
+     * contact in {@code data}; the authenticated user and the path ID are forwarded to the service.
+     */
+    @Test
+    void testGetContactSuccess() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        String contactId = UUID.randomUUID().toString();
+
+        ContactResponse contactResponse = ContactResponse.builder()
+                .id(contactId)
+                .firstName("Yoga")
+                .lastName("Harisistianugroho")
+                .email("yoga@example.com")
+                .phone("081234567896")
+                .build();
+
+        when(userRepository.findByToken(VALID_TOKEN))
+                .thenReturn(Optional.of(user));
+
+        when(contactService.get(user, contactId))
+                .thenReturn(contactResponse);
+
+        // act
+        WebResponse<ContactResponse> response = client.get()
+                .uri("/api/contacts/{contactId}", contactId)
+                .header("X-API-TOKEN", VALID_TOKEN)
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(new ParameterizedTypeReference<WebResponse<ContactResponse>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getErrors());
+
+        assertEquals(contactId, response.getData().getId());
+        assertEquals("Yoga", response.getData().getFirstName());
+        assertEquals("Harisistianugroho", response.getData().getLastName());
+        assertEquals("yoga@example.com", response.getData().getEmail());
+        assertEquals("081234567896", response.getData().getPhone());
+
+        // verify
+        verify(userRepository).findByToken(VALID_TOKEN);
+        verify(contactService).get(user, contactId);
+    }
+
+    /**
+     * A request without the {@code X-API-TOKEN} header is rejected with {@code 401 Unauthorized};
+     * neither the repository nor the service is touched.
+     */
+    @Test
+    void testGetContactUnauthorizedMissingToken() {
+        // act
+        WebResponse<Void> response = client.get()
+                .uri("/api/contacts/{contactId}", UUID.randomUUID().toString())
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verifyNoInteractions(userRepository, contactService);
+    }
+
+    /**
+     * A whitespace-only {@code X-API-TOKEN} header is rejected with {@code 401 Unauthorized};
+     * neither the repository nor the service is touched.
+     */
+    @Test
+    void testGetContactUnauthorizedBlankToken() {
+        // act
+        WebResponse<Void> response = client.get()
+                .uri("/api/contacts/{contactId}", UUID.randomUUID().toString())
+                .header("X-API-TOKEN", "   ")
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verifyNoInteractions(userRepository, contactService);
+    }
+
+    /**
+     * A token that matches no user is rejected with {@code 401 Unauthorized} and the service is never called.
+     */
+    @Test
+    void testGetContactUnauthorizedInvalidToken() {
+        // arrange
+        when(userRepository.findByToken("Invalid-Token"))
+                .thenReturn(Optional.empty());
+
+        // act
+        WebResponse<Void> response = client.get()
+                .uri("/api/contacts/{contactId}", UUID.randomUUID().toString())
+                .header("X-API-TOKEN", "Invalid-Token")
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verify(userRepository).findByToken("Invalid-Token");
+        verifyNoInteractions(contactService);
+    }
+
+    /**
+     * A known token whose expiry time is in the past is rejected with {@code 401 Unauthorized}
+     * and the service is never called.
+     */
+    @Test
+    void testGetContactUnauthorizedExpiredToken() {
+        // arrange
+        User user = getAuthenticatedUser();
+        user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
+
+        when(userRepository.findByToken("VALID-TOKEN"))
+                .thenReturn(Optional.of(user));
+
+        // act
+        WebResponse<Void> response = client.get()
+                .uri("/api/contacts/{contactId}", UUID.randomUUID().toString())
+                .header("X-API-TOKEN", "VALID-TOKEN")
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verify(userRepository).findByToken("VALID-TOKEN");
+        verifyNoInteractions(contactService);
+    }
+
+    /**
+     * When the service reports {@code 404 Not Found} (the contact does not exist or belongs to
+     * another user), the endpoint answers {@code 404} with the standard error body.
+     */
+    @Test
+    void testGetContactNotFound() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        String contactId = UUID.randomUUID().toString();
+
+        when(userRepository.findByToken("VALID-TOKEN"))
+                .thenReturn(Optional.of(user));
+
+        when(contactService.get(user, contactId))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found"));
+
+        // act
+        WebResponse<Void> response = client.get()
+                .uri("/api/contacts/{contactId}", contactId)
+                .header("X-API-TOKEN", "VALID-TOKEN")
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
+
+        // verify
+        verify(userRepository).findByToken("VALID-TOKEN");
+        verify(contactService).get(user, contactId);
+    }
+
 
     // ---------------------------------------------------------- HELPER
 

@@ -2,7 +2,7 @@
 
 A REST API backend for managing users, contacts, and addresses, built with Java and Spring Boot.
 
-This is a portfolio project for learning and demonstrating Java backend development. It is under active development: user registration, login, get current user, update current user, logout, create contact, and update contact are implemented. The remaining Contact endpoints and the Address module are planned (see [API Documentation](#api-documentation)).
+This is a portfolio project for learning and demonstrating Java backend development. It is under active development: user registration, login, get current user, update current user, logout, create contact, update contact, and get contact are implemented. The remaining Contact endpoints and the Address module are planned (see [API Documentation](#api-documentation)).
 
 ## Tech Stack
 
@@ -102,7 +102,7 @@ The project uses three kinds of tests for every feature:
 | Controller slice test | `UserControllerWebMvcTest`, `AuthControllerWebMvcTest`, `ContactControllerWebMvcTest` | Controller layer, validation, and error responses (`@WebMvcTest`, service mocked) |
 | Integration test | `UserControllerTest`, `AuthControllerTest`, `ContactControllerTest` | Full flow from controller to the `contact_management_test` database |
 
-`UserArgumentResolverTest` is a unit test for the component that validates the `X-API-TOKEN` header. The same component is also exercised over HTTP by the get current user and update user tests in `UserControllerWebMvcTest` and `UserControllerTest`, by the logout tests in `AuthControllerWebMvcTest` and `AuthControllerTest`, and by the create contact and update contact tests in `ContactControllerWebMvcTest`.
+`UserArgumentResolverTest` is a unit test for the component that validates the `X-API-TOKEN` header. The same component is also exercised over HTTP by the get current user and update user tests in `UserControllerWebMvcTest` and `UserControllerTest`, by the logout tests in `AuthControllerWebMvcTest` and `AuthControllerTest`, and by the create contact, update contact, and get contact tests in `ContactControllerWebMvcTest`.
 
 Integration tests use the `test` profile. Make sure the `contact_management_test` database exists and the credentials used by the test profile are valid.
 
@@ -694,9 +694,67 @@ curl -X PUT http://localhost:8080/api/contacts/<contactId> \
   -d '{"firstName":"Eko","lastName":"Kurniawan","email":"ekokurniawan@example.com","phone":"089876543210"}'
 ```
 
+### Get Contact
+
+Returns a single contact owned by the user that owns the token. The request has no body.
+
+- **Method:** `GET`
+- **URL:** `/api/contacts/{contactId}`
+- **Headers:** `X-API-TOKEN: <token>`, `Accept: application/json`
+
+- This is a read-only operation: nothing is modified.
+- The owner is always the authenticated user. The contact is looked up by its `id` among that user's own contacts.
+- A contact that does not exist, or that belongs to another user, returns `404`.
+
+**Responses**
+
+`200 OK`
+
+```json
+{
+  "data": {
+    "id": "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+    "firstName": "Eko",
+    "lastName": "Khannedy",
+    "email": "eko@example.com",
+    "phone": "081234567890"
+  }
+}
+```
+
+`401 Unauthorized` (header missing or blank, token unknown, or token expired)
+
+```json
+{
+  "errors": {
+    "code": "401 UNAUTHORIZED",
+    "message": "Unauthorized"
+  }
+}
+```
+
+`404 Not Found` (contact does not exist or belongs to another user)
+
+```json
+{
+  "errors": {
+    "code": "404 NOT_FOUND",
+    "message": "Contact is not found"
+  }
+}
+```
+
+**Example**
+
+```bash
+curl http://localhost:8080/api/contacts/<contactId> \
+  -H "X-API-TOKEN: <token>" \
+  -H "Accept: application/json"
+```
+
 ### Authentication token
 
-Login issues a token that clients send in the `X-API-TOKEN` header. A request is accepted only if the token belongs to a user and has not expired; otherwise it is rejected with `401 Unauthorized`. This check is implemented in `UserArgumentResolver`: any controller method that declares a `User` parameter is authenticated automatically. Currently `GET /api/users/current`, `PATCH /api/users/current`, `DELETE /api/auth/logout`, `POST /api/contacts`, and `PUT /api/contacts/{contactId}` use it. Logout clears the token, so it is rejected from then on and the user must log in again to get a new one. Full Spring Security integration is planned.
+Login issues a token that clients send in the `X-API-TOKEN` header. A request is accepted only if the token belongs to a user and has not expired; otherwise it is rejected with `401 Unauthorized`. This check is implemented in `UserArgumentResolver`: any controller method that declares a `User` parameter is authenticated automatically. Currently `GET /api/users/current`, `PATCH /api/users/current`, `DELETE /api/auth/logout`, `POST /api/contacts`, `PUT /api/contacts/{contactId}`, and `GET /api/contacts/{contactId}` use it. Logout clears the token, so it is rejected from then on and the user must log in again to get a new one. Full Spring Security integration is planned.
 
 ### Planned endpoints
 
@@ -705,7 +763,6 @@ These endpoints are not implemented yet.
 | Module | Method | URL |
 |---|---|---|
 | Contact | `GET` | `/api/contacts` (search with pagination) |
-| Contact | `GET` | `/api/contacts/{contactId}` |
 | Contact | `DELETE` | `/api/contacts/{contactId}` |
 | Address | `POST` | `/api/contacts/{contactId}/addresses` |
 | Address | `GET` | `/api/contacts/{contactId}/addresses` |

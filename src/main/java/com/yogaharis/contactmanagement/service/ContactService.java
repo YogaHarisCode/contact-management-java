@@ -16,8 +16,8 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Business logic for managing contacts.
  *
- * <p>Currently supports creating a contact and updating an existing contact, both on behalf of
- * an authenticated user.</p>
+ * <p>Currently supports creating a contact, updating an existing contact, and retrieving a
+ * single contact, all on behalf of an authenticated user.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -92,6 +92,32 @@ public class ContactService {
         log.info("Contact updated successfully: username={}, contactId={}", user.getUsername(), contactId);
 
         return toContactResponse(saved);
+    }
+
+    /**
+     * Retrieves a single contact that belongs to the given user.
+     *
+     * <p>This is a read-only operation: nothing is modified. The lookup is scoped to the owner,
+     * so a contact owned by another user is reported exactly like a contact that does not exist.</p>
+     *
+     * @param user      the authenticated owner of the contact
+     * @param contactId the ID of the contact to retrieve
+     * @return the contact's ID and personal fields (the owner is not included)
+     * @throws ResponseStatusException with status {@code 404 Not Found} and reason
+     *                                 "Contact is not found" if no contact with the given ID exists
+     *                                 for this user (including a contact owned by another user)
+     */
+    @Transactional(readOnly = true)
+    public ContactResponse get(User user, String contactId){
+        // The lookup is scoped to the owner, so a contact of another user is reported as not found.
+        Contact contact = contactRepository.findByUserAndId(user, contactId)
+                .orElseThrow(() -> {
+                    log.warn("Contact is not found: username={}, contactId={}", user.getUsername(), contactId);
+                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found");
+                });
+
+        log.info("Contact retrieved successfully: username={}, contactId={}", user.getUsername(), contact.getId());
+        return toContactResponse(contact);
     }
 
     /**

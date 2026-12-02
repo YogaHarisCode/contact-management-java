@@ -6,7 +6,7 @@ API Specification for Contact Management module in Contact Management Applicatio
 |---|---|---|
 | 1 | Create Contact (`POST /api/contacts`) | Implemented |
 | 2 | Update Contact (`PUT /api/contacts/{contactId}`) | Implemented |
-| 3 | Get Contact (`GET /api/contacts/{contactId}`) | Planned |
+| 3 | Get Contact (`GET /api/contacts/{contactId}`) | Implemented |
 | 4 | Search Contact (`GET /api/contacts`) | Planned |
 | 5 | Remove Contact (`DELETE /api/contacts/{contactId}`) | Planned |
 
@@ -39,9 +39,9 @@ Create a new contact for the authenticated user.
 * **URL**: `/api/contacts`
 * **Method**: `POST`
 * **Headers**:
-  * `X-API-TOKEN: {token}`
-  * `Content-Type: application/json`
-  * `Accept: application/json`
+    * `X-API-TOKEN: {token}`
+    * `Content-Type: application/json`
+    * `Accept: application/json`
 
 ### Request Body
 
@@ -141,9 +141,9 @@ Update an existing contact of the authenticated user. The request replaces all c
 * **URL**: `/api/contacts/{contactId}`
 * **Method**: `PUT`
 * **Headers**:
-  * `X-API-TOKEN: {token}`
-  * `Content-Type: application/json`
-  * `Accept: application/json`
+    * `X-API-TOKEN: {token}`
+    * `Content-Type: application/json`
+    * `Accept: application/json`
 
 ### Request Body
 
@@ -252,15 +252,21 @@ Returned when no contact with the given ID exists, or when the contact belongs t
 
 ## 3. Get Contact
 
-> **Status: Planned, not implemented yet.** Error bodies below follow the standard error envelope used by the application.
+Get a specific contact of the authenticated user by ID.
 
-Get a specific contact detail by ID.
-
+* **Status**: Implemented
 * **URL**: `/api/contacts/{contactId}`
 * **Method**: `GET`
 * **Headers**:
-  * `X-API-TOKEN: {token}`
-  * `Accept: application/json`
+    * `X-API-TOKEN: {token}`
+    * `Accept: application/json`
+
+The request has no body or query parameters.
+
+* This is a read-only operation: nothing is modified.
+* The contact is looked up by `contactId` among the authenticated user's own contacts.
+* A contact that does not exist, or that belongs to another user, returns `404 Not Found`. Both cases return the same response, so the existence of another user's contact is not revealed.
+* Optional fields that have no value are returned as `null`.
 
 ### Response
 
@@ -278,24 +284,28 @@ Get a specific contact detail by ID.
 }
 ```
 
-#### Not Found (404 Not Found)
-
-```json
-{
-  "errors": {
-    "code": "404 NOT_FOUND",
-    "message": "Contact is not found"
-  }
-}
-```
-
 #### Unauthorized (401 Unauthorized)
+
+Returned when the `X-API-TOKEN` header is missing or blank, the token is unknown, or the token has expired.
 
 ```json
 {
   "errors": {
     "code": "401 UNAUTHORIZED",
     "message": "Unauthorized"
+  }
+}
+```
+
+#### Not Found (404 Not Found)
+
+Returned when no contact with the given ID exists, or when the contact belongs to another user.
+
+```json
+{
+  "errors": {
+    "code": "404 NOT_FOUND",
+    "message": "Contact is not found"
   }
 }
 ```
@@ -311,14 +321,14 @@ Search contacts with filter options and pagination.
 * **URL**: `/api/contacts`
 * **Method**: `GET`
 * **Headers**:
-  * `X-API-TOKEN: {token}`
-  * `Accept: application/json`
+    * `X-API-TOKEN: {token}`
+    * `Accept: application/json`
 * **Query Parameters**:
-  * `name`: (Optional) Search string for `firstName` or `lastName`
-  * `email`: (Optional) Search string for `email`
-  * `phone`: (Optional) Search string for `phone`
-  * `page`: (Optional, default: 0) Page number
-  * `size`: (Optional, default: 10) Number of items per page
+    * `name`: (Optional) Search string for `firstName` or `lastName`
+    * `email`: (Optional) Search string for `email`
+    * `phone`: (Optional) Search string for `phone`
+    * `page`: (Optional, default: 0) Page number
+    * `size`: (Optional, default: 10) Number of items per page
 
 ### Response
 
@@ -365,8 +375,8 @@ Delete a contact by ID.
 * **URL**: `/api/contacts/{contactId}`
 * **Method**: `DELETE`
 * **Headers**:
-  * `X-API-TOKEN: {token}`
-  * `Accept: application/json`
+    * `X-API-TOKEN: {token}`
+    * `Accept: application/json`
 
 ### Response
 
