@@ -98,11 +98,11 @@ public class ContactService {
     public ContactResponse get(User user, String contactId){
         Contact contact = contactRepository.findByUserAndId(user, contactId)
                 .orElseThrow(() -> {
-                    log.warn("Contact not found: username={}, contactId={}", user.getUsername(), contactId);
-                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact not found");
+                    log.warn("Contact is not found: username={}, contactId={}", user.getUsername(), contactId);
+                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found");
                 });
 
-        log.info("Get contact success: username={}, contactId={}", user.getContacts(), contact.getId());
+        log.info("Contact retrieved successfully: username={}, contactId={}", user.getUsername(), contact.getId());
         return toContactResponse(contact);
     }
 

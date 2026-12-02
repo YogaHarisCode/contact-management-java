@@ -542,7 +542,7 @@ public class ContactServiceTest {
 
         // assert
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
-        assertEquals("Contact not found", exception.getReason());
+        assertEquals("Contact is not found", exception.getReason());
 
         // verify
         verify(contactRepository).findByUserAndId(user, contactId);
@@ -568,7 +568,7 @@ public class ContactServiceTest {
 
         // assert
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
-        assertEquals("Contact not found", exception.getReason());
+        assertEquals("Contact is not found", exception.getReason());
 
         assertSame(owner, existingContact.getUser());
         assertNotSame(anotherUser, existingContact.getUser());

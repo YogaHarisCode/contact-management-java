@@ -874,7 +874,7 @@ public class ContactControllerWebMvcTest {
                 .thenReturn(Optional.of(user));
 
         when(contactService.get(user, contactId))
-                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact not found"));
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found"));
 
         // act
         WebResponse<Void> response = client.get()
@@ -894,7 +894,7 @@ public class ContactControllerWebMvcTest {
         assertNull(response.getData());
 
         assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
-        assertEquals("Contact not found", response.getErrors().getMessage());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
 
         // verify
         verify(userRepository).findByToken("VALID-TOKEN");

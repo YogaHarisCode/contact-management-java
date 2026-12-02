@@ -697,43 +697,6 @@ public class ContactControllerTest {
         assertEquals(savedContact.getLastName(), response.getData().getLastName());
         assertEquals(savedContact.getEmail(), response.getData().getEmail());
         assertEquals(savedContact.getPhone(), response.getData().getPhone());
-    }
-
-    @Test
-    void testGetContactOwnedByCurrentUser() {
-        // arrange
-        User user = getAuthenticatedUser();
-
-        Contact contact = new Contact();
-        contact.setFirstName("Yoga");
-        contact.setLastName("Harisistianugroho");
-        contact.setEmail("yoga@example.com");
-        contact.setPhone("081234567896");
-        contact.setUser(user);
-        Contact savedContact = contactRepository.save(contact);
-
-        // act
-        WebResponse<ContactResponse> response = client.get()
-                .uri("/api/contacts/{contactId}", savedContact.getId())
-                .header("X-API-TOKEN", user.getToken())
-                .accept(MediaType.APPLICATION_JSON)
-                .exchange()
-                .expectStatus().isOk()
-                .expectBody(new ParameterizedTypeReference<WebResponse<ContactResponse>>() {
-                })
-                .returnResult()
-                .getResponseBody();
-
-        // assert
-        assertNotNull(response);
-
-        assertNull(response.getErrors());
-
-        assertEquals(savedContact.getId(), response.getData().getId());
-        assertEquals(savedContact.getFirstName(), response.getData().getFirstName());
-        assertEquals(savedContact.getLastName(), response.getData().getLastName());
-        assertEquals(savedContact.getEmail(), response.getData().getEmail());
-        assertEquals(savedContact.getPhone(), response.getData().getPhone());
 
         // verify
         Contact contactDb = contactRepository.findById(savedContact.getId())
@@ -775,7 +738,7 @@ public class ContactControllerTest {
         assertNull(response.getData());
 
         assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
-        assertEquals("Contact not found", response.getErrors().getMessage());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
 
         // verify
         Contact contactDb = contactRepository.findById(savedContact.getId())
@@ -802,7 +765,7 @@ public class ContactControllerTest {
         contactA.setEmail("yogaA@example.com");
         contactA.setPhone("081234567896");
         contactA.setUser(userA);
-        Contact savedContactA = contactRepository.save(contactA);
+        contactRepository.save(contactA);
 
         User userB = new User();
         userB.setUsername("JohnDoeB");
@@ -838,20 +801,20 @@ public class ContactControllerTest {
         assertNull(response.getData());
 
         assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
-        assertEquals("Contact not found", response.getErrors().getMessage());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
 
         // verify
-        Contact contactDb = contactRepository.findById(savedContactA.getId())
+        Contact contactDb = contactRepository.findById(savedContactB.getId())
                 .orElse(null);
 
         assertNotNull(contactDb);
 
-        assertEquals(userA.getUsername(), contactDb.getUser().getUsername());
-        assertEquals(savedContactA.getId(), contactDb.getId());
-        assertEquals(savedContactA.getFirstName(), contactDb.getFirstName());
-        assertEquals(savedContactA.getLastName(), contactDb.getLastName());
-        assertEquals(savedContactA.getEmail(), contactDb.getEmail());
-        assertEquals(savedContactA.getPhone(), contactDb.getPhone());
+        assertEquals(userB.getUsername(), contactDb.getUser().getUsername());
+        assertEquals(savedContactB.getId(), contactDb.getId());
+        assertEquals(savedContactB.getFirstName(), contactDb.getFirstName());
+        assertEquals(savedContactB.getLastName(), contactDb.getLastName());
+        assertEquals(savedContactB.getEmail(), contactDb.getEmail());
+        assertEquals(savedContactB.getPhone(), contactDb.getPhone());
     }
 
     @Test
@@ -869,7 +832,7 @@ public class ContactControllerTest {
 
         // act
         WebResponse<Void> response = client.get()
-                .uri("/api/contacts/{contactId}", UUID.randomUUID().toString())
+                .uri("/api/contacts/{contactId}", savedContact.getId())
                 .accept(MediaType.APPLICATION_JSON)
                 .exchange()
                 .expectStatus().isUnauthorized()
