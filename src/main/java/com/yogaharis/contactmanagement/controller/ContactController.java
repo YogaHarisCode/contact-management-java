@@ -69,4 +69,13 @@ public class ContactController {
         ContactResponse response = contactService.update(user, contactId, request);
         return WebResponse.<ContactResponse>builder().data(response).build();
     }
+
+    @GetMapping(
+            path = "/api/contacts/{contactId}",
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    public WebResponse<ContactResponse> get(User user, @PathVariable("contactId") String contactId){
+        ContactResponse response = contactService.get(user, contactId);
+        return WebResponse.<ContactResponse>builder().data(response).build();
+    }
 }

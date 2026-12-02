@@ -94,6 +94,18 @@ public class ContactService {
         return toContactResponse(saved);
     }
 
+    @Transactional(readOnly = true)
+    public ContactResponse get(User user, String contactId){
+        Contact contact = contactRepository.findByUserAndId(user, contactId)
+                .orElseThrow(() -> {
+                    log.warn("Contact not found: username={}, contactId={}", user.getUsername(), contactId);
+                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact not found");
+                });
+
+        log.info("Get contact success: username={}, contactId={}", user.getContacts(), contact.getId());
+        return toContactResponse(contact);
+    }
+
     /**
      * Cleans an optional text value.
      *
