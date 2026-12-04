@@ -1,9 +1,6 @@
 package com.yogaharis.contactmanagement.controller;
 
-import com.yogaharis.contactmanagement.dto.ContactResponse;
-import com.yogaharis.contactmanagement.dto.CreateContactRequest;
-import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
-import com.yogaharis.contactmanagement.dto.WebResponse;
+import com.yogaharis.contactmanagement.dto.*;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.repository.UserRepository;
 import com.yogaharis.contactmanagement.service.ContactService;
@@ -17,6 +14,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -25,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -37,8 +38,9 @@ import static org.mockito.Mockito.*;
  *
  * <p>Only the web layer is loaded. {@link UserRepository} and {@link ContactService} are mocked,
  * so the test covers the HTTP contract of {@code POST /api/contacts},
- * {@code PUT /api/contacts/{contactId}}, and {@code GET /api/contacts/{contactId}}: token
- * authentication, request validation, JSON parsing, and the response envelope. No database is
+ * {@code PUT /api/contacts/{contactId}}, {@code GET /api/contacts/{contactId}}, and
+ * {@code GET /api/contacts} (search): token authentication, request validation, query parameter
+ * binding, JSON parsing, and the response envelope (including {@code paging}). No database is
  * used.</p>
  *
  * @author Yoga Harisistianugroho
@@ -925,8 +927,315 @@ public class ContactControllerWebMvcTest {
         verify(contactService).get(user, contactId);
     }
 
+    // ---------------------------------------------------------- SEARCH
+
+    /**
+     * Given a valid token and no query parameters, {@code GET /api/contacts} returns {@code 200 OK}
+     * with the contacts in {@code data} and the default paging in {@code paging}
+     * ({@code currentPage 0}, {@code size 10}). The key must be {@code paging}, not
+     * {@code pagingResponse}, and no credential fields leak into the items.
+     */
+    @Test
+    void testSearchContactSuccessDefaultParams() {
+        // arrange
+        User user = getAuthenticatedUser();
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+
+        ContactResponse first = ContactResponse.builder()
+                .id(UUID.randomUUID().toString())
+                .firstName("Yoga")
+                .lastName("Harisistianugroho")
+                .email("yoga@example.com")
+                .phone("081234567896")
+                .build();
+
+        ContactResponse second = ContactResponse.builder()
+                .id(UUID.randomUUID().toString())
+                .firstName("Herfina")
+                .build();
+
+        Page<ContactResponse> page = new PageImpl<>(List.of(first, second), PageRequest.of(0, 10), 2);
+
+        when(contactService.search(any(User.class), any(SearchContactRequest.class)))
+                .thenReturn(page);
+
+        // act
+        RestTestClient.ResponseSpec responseSpec = getSearch(VALID_TOKEN, "/api/contacts");
+
+        // assert
+        responseSpec
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.errors").doesNotExist()
+                .jsonPath("$.data.length()").isEqualTo(2)
+                .jsonPath("$.data[0].id").isEqualTo(first.getId())
+                .jsonPath("$.data[0].firstName").isEqualTo("Yoga")
+                .jsonPath("$.data[0].lastName").isEqualTo("Harisistianugroho")
+                .jsonPath("$.data[0].email").isEqualTo("yoga@example.com")
+                .jsonPath("$.data[0].phone").isEqualTo("081234567896")
+                .jsonPath("$.data[1].id").isEqualTo(second.getId())
+                .jsonPath("$.data[0].password").doesNotExist()
+                .jsonPath("$.data[0].token").doesNotExist()
+                .jsonPath("$.data[0].tokenExpiredAt").doesNotExist()
+                .jsonPath("$.paging.currentPage").isEqualTo(0)
+                .jsonPath("$.paging.totalPage").isEqualTo(1)
+                .jsonPath("$.paging.size").isEqualTo(10)
+                .jsonPath("$.pagingResponse").doesNotExist();
+
+        // verify
+        // SearchContactRequest is compared by value (@Data), so this also checks the default page and size.
+        verify(userRepository).findByToken(VALID_TOKEN);
+        verify(contactService).search(user, SearchContactRequest.builder().build());
+    }
+
+    /**
+     * The {@code name}, {@code email}, {@code phone}, {@code page}, and {@code size} query
+     * parameters are bound into a {@link SearchContactRequest} and forwarded to the service, and
+     * the {@code paging} block reflects the page returned by the service.
+     */
+    @Test
+    void testSearchContactSuccessWithQueryParams() {
+        // arrange
+        User user = getAuthenticatedUser();
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+
+        ContactResponse contact = ContactResponse.builder()
+                .id(UUID.randomUUID().toString())
+                .firstName("Yoga")
+                .lastName("Harisistianugroho")
+                .email("yoga@example.com")
+                .phone("081234567896")
+                .build();
+
+        Page<ContactResponse> page = new PageImpl<>(List.of(contact), PageRequest.of(2, 5), 11);
+
+        when(contactService.search(any(User.class), any(SearchContactRequest.class)))
+                .thenReturn(page);
+
+        // act
+        RestTestClient.ResponseSpec responseSpec = getSearch(
+                VALID_TOKEN,
+                "/api/contacts?name={name}&email={email}&phone={phone}&page={page}&size={size}",
+                "Yoga", "yoga@example.com", "0812", 2, 5
+        );
+
+        // assert
+        responseSpec
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.errors").doesNotExist()
+                .jsonPath("$.data.length()").isEqualTo(1)
+                .jsonPath("$.data[0].id").isEqualTo(contact.getId())
+                .jsonPath("$.paging.currentPage").isEqualTo(2)
+                .jsonPath("$.paging.totalPage").isEqualTo(3)
+                .jsonPath("$.paging.size").isEqualTo(5);
+
+        // verify
+        SearchContactRequest expected = SearchContactRequest.builder()
+                .name("Yoga")
+                .email("yoga@example.com")
+                .phone("0812")
+                .page(2)
+                .size(5)
+                .build();
+
+        verify(userRepository).findByToken(VALID_TOKEN);
+        verify(contactService).search(user, expected);
+    }
+
+    /**
+     * When the service returns an empty page, the endpoint answers {@code 200 OK} with an empty
+     * {@code data} array and {@code paging} with {@code totalPage 0}.
+     */
+    @Test
+    void testSearchContactEmptyResult() {
+        // arrange
+        User user = getAuthenticatedUser();
+        mockUserRepositoryFindByToken(user, VALID_TOKEN);
+
+        when(contactService.search(any(User.class), any(SearchContactRequest.class)))
+                .thenReturn(Page.empty(PageRequest.of(1, 5)));
+
+        // act
+        RestTestClient.ResponseSpec responseSpec = getSearch(VALID_TOKEN, "/api/contacts?page=1&size=5");
+
+        // assert
+        responseSpec
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.errors").doesNotExist()
+                .jsonPath("$.data").isArray()
+                .jsonPath("$.data").isEmpty()
+                .jsonPath("$.paging.currentPage").isEqualTo(1)
+                .jsonPath("$.paging.totalPage").isEqualTo(0)
+                .jsonPath("$.paging.size").isEqualTo(5);
+
+        // verify
+        verify(contactService).search(user, SearchContactRequest.builder().page(1).size(5).build());
+    }
+
+    /**
+     * Each invalid paging parameter is rejected with {@code 400 Bad Request} and a validation
+     * error that names the offending parameter; the service is never called. When {@code message}
+     * is {@code null} only the field name is checked (used for a value that cannot be bound to a number).
+     *
+     * @param scenario the scenario name, used as the display name of the test
+     * @param query    the query string sent to {@code /api/contacts}
+     * @param field    the field expected in the error details
+     * @param message  the expected validation message, or {@code null} to skip the message check
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidSearchPagination")
+    void testSearchContactInvalidPagination(String scenario, String query, String field, String message) {
+        // arrange
+        mockUserRepositoryFindByToken(getAuthenticatedUser(), VALID_TOKEN);
+
+        // act
+        WebResponse<Void> response = getSearch(VALID_TOKEN, "/api/contacts?" + query)
+                .expectStatus().isBadRequest()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.BAD_REQUEST.toString(), response.getErrors().getCode());
+        assertEquals("Request validation failed", response.getErrors().getMessage());
+        assertTrue(() -> response.getErrors().getDetails().stream()
+                .anyMatch(errorDetail -> errorDetail.getField().equals(field)
+                        && (message == null || errorDetail.getMessage().equals(message))));
+
+        // verify
+        verify(userRepository).findByToken(VALID_TOKEN);
+        verifyNoInteractions(contactService);
+    }
+
+    /**
+     * A missing header, an empty or blank token, an unknown token, and an expired token are all
+     * rejected with {@code 401 Unauthorized}, and the service is never called.
+     *
+     * @param scenario the scenario name, used as the display name of the test
+     * @param token    the token sent in {@code X-API-TOKEN}; {@code null} means the header is not sent
+     * @param user     the user the repository returns for the token, or {@code null} for an unknown token
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unauthorizedSearchScenarios")
+    void testSearchContactUnauthorized(String scenario, String token, User user) {
+        // arrange
+        if (user != null) {
+            mockUserRepositoryFindByToken(user, token);
+        }
+
+        // act
+        WebResponse<Void> response = getSearch(token, "/api/contacts")
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verifyNoInteractions(contactService);
+    }
+
+    /**
+     * Authentication wins over validation: an unknown token together with an invalid query
+     * parameter ({@code page=-1}) is answered with {@code 401}, not {@code 400}.
+     */
+    @Test
+    void testSearchContactUnauthorizedTakesPrecedenceOverInvalidPaging() {
+        // arrange
+        mockUserRepositoryFindByToken(null, "INVALID-TOKEN");
+
+        // act
+        WebResponse<Void> response = getSearch("INVALID-TOKEN", "/api/contacts?page=-1")
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        verify(userRepository).findByToken("INVALID-TOKEN");
+        verifyNoInteractions(contactService);
+    }
 
     // ---------------------------------------------------------- HELPER
+
+    /**
+     * Sends {@code GET} to the given URI template.
+     *
+     * @param token        the value of the {@code X-API-TOKEN} header; when {@code null} the header is not sent
+     * @param uri          the URI template, which may contain placeholders for {@code uriVariables}
+     * @param uriVariables the values for the placeholders, in order
+     * @return the response spec to assert on
+     */
+    private RestTestClient.ResponseSpec getSearch(String token, String uri, Object... uriVariables) {
+        return client.get()
+                .uri(uri, uriVariables)
+                .headers(httpHeaders -> {
+                    if (token != null) {
+                        httpHeaders.set("X-API-TOKEN", token);
+                    }
+                })
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange();
+    }
+
+    /**
+     * Provides the invalid paging scenarios for {@code testSearchContactInvalidPagination}.
+     *
+     * @return arguments of (scenario name, query string, expected field, expected message or {@code null})
+     */
+    private static Stream<Arguments> invalidSearchPagination() {
+        return Stream.of(
+                Arguments.of("negative page", "page=-1", "page", "must be greater than or equal to 0"),
+                Arguments.of("zero size", "size=0", "size", "must be greater than or equal to 1"),
+                Arguments.of("negative size", "size=-5", "size", "must be greater than or equal to 1"),
+                Arguments.of("size above maximum", "size=101", "size", "must be less than or equal to 100"),
+                Arguments.of("non numeric page", "page=abc", "page", null)
+        );
+    }
+
+    /**
+     * Provides the authentication failure scenarios for {@code testSearchContactUnauthorized}.
+     *
+     * @return arguments of (scenario name, token, user returned for that token or {@code null})
+     */
+    private static Stream<Arguments> unauthorizedSearchScenarios() {
+        // The token exists but expired five minutes ago.
+        User expired = new User();
+        expired.setToken(VALID_TOKEN);
+        expired.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
+
+        return Stream.of(
+                Arguments.of("missing header", null, null),
+                Arguments.of("empty token", "", null),
+                Arguments.of("blank token", "   ", null),
+                Arguments.of("unknown token", "Unknown-Token", null),
+                Arguments.of("expired token", VALID_TOKEN, expired)
+        );
+    }
 
     /**
      * Starts a builder pre-filled with a fully valid update request, so a test can override just

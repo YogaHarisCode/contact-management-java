@@ -2,7 +2,7 @@
 
 A REST API backend for managing users, contacts, and addresses, built with Java and Spring Boot.
 
-This is a portfolio project for learning and demonstrating Java backend development. It is under active development: user registration, login, get current user, update current user, logout, create contact, update contact, and get contact are implemented. The remaining Contact endpoints and the Address module are planned (see [API Documentation](#api-documentation)).
+This is a portfolio project for learning and demonstrating Java backend development. It is under active development: user registration, login, get current user, update current user, logout, create contact, update contact, get contact, and search contact are implemented. The remaining Contact endpoint (remove) and the Address module are planned (see [API Documentation](#api-documentation)).
 
 ## Tech Stack
 
@@ -99,10 +99,10 @@ The project uses three kinds of tests for every feature:
 | Type | Class naming | What it covers |
 |---|---|---|
 | Unit test | `UserServiceTest`, `AuthServiceTest`, `ContactServiceTest` | Service logic in isolation (repository, password encoder and clock mocked where used) |
-| Controller slice test | `UserControllerWebMvcTest`, `AuthControllerWebMvcTest`, `ContactControllerWebMvcTest` | Controller layer, validation, and error responses (`@WebMvcTest`, service mocked) |
-| Integration test | `UserControllerTest`, `AuthControllerTest`, `ContactControllerTest` | Full flow from controller to the `contact_management_test` database |
+| Controller slice test | `UserControllerWebMvcTest`, `AuthControllerWebMvcTest`, `ContactControllerWebMvcTest` | Controller layer, validation, query parameter binding, and error responses (`@WebMvcTest`, service mocked) |
+| Integration test | `UserControllerTest`, `AuthControllerTest`, `ContactControllerTest` | Full flow from controller to the `contact_management_test` database, including search filtering and paging |
 
-`UserArgumentResolverTest` is a unit test for the component that validates the `X-API-TOKEN` header. The same component is also exercised over HTTP by the get current user and update user tests in `UserControllerWebMvcTest` and `UserControllerTest`, by the logout tests in `AuthControllerWebMvcTest` and `AuthControllerTest`, and by the create contact, update contact, and get contact tests in `ContactControllerWebMvcTest`.
+`UserArgumentResolverTest` is a unit test for the component that validates the `X-API-TOKEN` header. The same component is also exercised over HTTP by the get current user and update user tests in `UserControllerWebMvcTest` and `UserControllerTest`, by the logout tests in `AuthControllerWebMvcTest` and `AuthControllerTest`, and by the create contact, update contact, get contact, and search contact tests in `ContactControllerWebMvcTest`.
 
 Integration tests use the `test` profile. Make sure the `contact_management_test` database exists and the credentials used by the test profile are valid.
 
@@ -119,6 +119,19 @@ Success:
 ```json
 {
   "data": {}
+}
+```
+
+Success (paged list, used by Search Contact):
+
+```json
+{
+  "data": [],
+  "paging": {
+    "currentPage": 0,
+    "totalPage": 0,
+    "size": 10
+  }
 }
 ```
 
@@ -139,6 +152,7 @@ Error:
 | `errors.code` | HTTP status as text (for example `409 CONFLICT`, `401 UNAUTHORIZED`, `400 BAD_REQUEST`) |
 | `errors.message` | Human-readable message |
 | `errors.details` | Per-field problems. Only present for validation errors |
+| `paging` | Paging metadata. Only present for paged list responses |
 
 Endpoints that accept a JSON body return `415 Unsupported Media Type` when `Content-Type` is not JSON.
 
@@ -752,9 +766,95 @@ curl http://localhost:8080/api/contacts/<contactId> \
   -H "Accept: application/json"
 ```
 
+### Search Contact
+
+Searches the contacts owned by the user that owns the token, with optional filters and pagination. The request has no body.
+
+- **Method:** `GET`
+- **URL:** `/api/contacts`
+- **Headers:** `X-API-TOKEN: <token>`, `Accept: application/json`
+
+**Query parameters**
+
+| Parameter | Required | Default | Rules |
+|---|---|---|---|
+| `name` | No | | Text contained in `firstName` or `lastName` |
+| `email` | No | | Text contained in `email` |
+| `phone` | No | | Text contained in `phone` |
+| `page` | No | `0` | Zero-based page number. Must be at least `0` |
+| `size` | No | `10` | Items per page. Must be between `1` and `100` |
+
+- This is a read-only operation: nothing is modified.
+- Only the authenticated user's own contacts are searched. Contacts of other users are never returned.
+- Each filter is a "contains" match. When several filters are sent, a contact must match all of them.
+- Leading and trailing whitespace is removed from `name`, `email`, and `phone`. A filter that is empty or blank is ignored.
+- Whether matching is case-insensitive depends on the database collation. It is case-insensitive with the default MySQL collation.
+- The order of the results is not specified yet, because no explicit sort is applied.
+- When nothing matches, the response is still `200 OK` with an empty `data` list and `totalPage` `0`.
+- Authentication is checked before the query parameters are validated, so an invalid token returns `401` even if a parameter is also invalid.
+
+**Responses**
+
+`200 OK`
+
+```json
+{
+  "data": [
+    {
+      "id": "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+      "firstName": "Eko",
+      "lastName": "Khannedy",
+      "email": "eko@example.com",
+      "phone": "081234567890"
+    }
+  ],
+  "paging": {
+    "currentPage": 0,
+    "totalPage": 1,
+    "size": 10
+  }
+}
+```
+
+`400 Bad Request` (invalid `page` or `size`)
+
+```json
+{
+  "errors": {
+    "code": "400 BAD_REQUEST",
+    "message": "Request validation failed",
+    "details": [
+      {
+        "field": "size",
+        "message": "must be less than or equal to 100"
+      }
+    ]
+  }
+}
+```
+
+`401 Unauthorized` (header missing or blank, token unknown, or token expired)
+
+```json
+{
+  "errors": {
+    "code": "401 UNAUTHORIZED",
+    "message": "Unauthorized"
+  }
+}
+```
+
+**Example**
+
+```bash
+curl "http://localhost:8080/api/contacts?name=eko&page=0&size=10" \
+  -H "X-API-TOKEN: <token>" \
+  -H "Accept: application/json"
+```
+
 ### Authentication token
 
-Login issues a token that clients send in the `X-API-TOKEN` header. A request is accepted only if the token belongs to a user and has not expired; otherwise it is rejected with `401 Unauthorized`. This check is implemented in `UserArgumentResolver`: any controller method that declares a `User` parameter is authenticated automatically. Currently `GET /api/users/current`, `PATCH /api/users/current`, `DELETE /api/auth/logout`, `POST /api/contacts`, `PUT /api/contacts/{contactId}`, and `GET /api/contacts/{contactId}` use it. Logout clears the token, so it is rejected from then on and the user must log in again to get a new one. Full Spring Security integration is planned.
+Login issues a token that clients send in the `X-API-TOKEN` header. A request is accepted only if the token belongs to a user and has not expired; otherwise it is rejected with `401 Unauthorized`. This check is implemented in `UserArgumentResolver`: any controller method that declares a `User` parameter is authenticated automatically. Currently `GET /api/users/current`, `PATCH /api/users/current`, `DELETE /api/auth/logout`, `POST /api/contacts`, `PUT /api/contacts/{contactId}`, `GET /api/contacts/{contactId}`, and `GET /api/contacts` use it. Logout clears the token, so it is rejected from then on and the user must log in again to get a new one. Full Spring Security integration is planned.
 
 ### Planned endpoints
 
@@ -762,7 +862,6 @@ These endpoints are not implemented yet.
 
 | Module | Method | URL |
 |---|---|---|
-| Contact | `GET` | `/api/contacts` (search with pagination) |
 | Contact | `DELETE` | `/api/contacts/{contactId}` |
 | Address | `POST` | `/api/contacts/{contactId}/addresses` |
 | Address | `GET` | `/api/contacts/{contactId}/addresses` |
@@ -803,7 +902,9 @@ contact-management-java/
     │   │   │   ├── ErrorDetail.java
     │   │   │   ├── ErrorResponse.java
     │   │   │   ├── LoginUserRequest.java
+    │   │   │   ├── PagingResponse.java
     │   │   │   ├── RegisterUserRequest.java
+    │   │   │   ├── SearchContactRequest.java
     │   │   │   ├── TokenResponse.java
     │   │   │   ├── UpdateContactRequest.java
     │   │   │   ├── UpdateUserRequest.java
@@ -829,7 +930,7 @@ contact-management-java/
     │           ├── V1__create_user_table.sql
     │           ├── V2__add_token_to_user.sql
     │           ├── V3__rename_token_unique_index.sql
-    │           └── V4__create_contacts_table.sql
+    │           └── V4__create_contact_table.sql
     └── test/
         ├── java/com/yogaharis/contactmanagement/
         │   ├── controller/

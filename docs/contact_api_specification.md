@@ -7,12 +7,12 @@ API Specification for Contact Management module in Contact Management Applicatio
 | 1 | Create Contact (`POST /api/contacts`) | Implemented |
 | 2 | Update Contact (`PUT /api/contacts/{contactId}`) | Implemented |
 | 3 | Get Contact (`GET /api/contacts/{contactId}`) | Implemented |
-| 4 | Search Contact (`GET /api/contacts`) | Planned |
+| 4 | Search Contact (`GET /api/contacts`) | Implemented |
 | 5 | Remove Contact (`DELETE /api/contacts/{contactId}`) | Planned |
 
 ## Conventions
 
-* Every response uses the same envelope: `data` on success, `errors` on failure.
+* Every response uses the same envelope: `data` on success, `errors` on failure. A paged list response also carries `paging`.
 * Error responses have this shape. `details` is only present for validation errors.
 
 ```json
@@ -39,9 +39,9 @@ Create a new contact for the authenticated user.
 * **URL**: `/api/contacts`
 * **Method**: `POST`
 * **Headers**:
-    * `X-API-TOKEN: {token}`
-    * `Content-Type: application/json`
-    * `Accept: application/json`
+  * `X-API-TOKEN: {token}`
+  * `Content-Type: application/json`
+  * `Accept: application/json`
 
 ### Request Body
 
@@ -141,9 +141,9 @@ Update an existing contact of the authenticated user. The request replaces all c
 * **URL**: `/api/contacts/{contactId}`
 * **Method**: `PUT`
 * **Headers**:
-    * `X-API-TOKEN: {token}`
-    * `Content-Type: application/json`
-    * `Accept: application/json`
+  * `X-API-TOKEN: {token}`
+  * `Content-Type: application/json`
+  * `Accept: application/json`
 
 ### Request Body
 
@@ -258,8 +258,8 @@ Get a specific contact of the authenticated user by ID.
 * **URL**: `/api/contacts/{contactId}`
 * **Method**: `GET`
 * **Headers**:
-    * `X-API-TOKEN: {token}`
-    * `Accept: application/json`
+  * `X-API-TOKEN: {token}`
+  * `Accept: application/json`
 
 The request has no body or query parameters.
 
@@ -314,21 +314,35 @@ Returned when no contact with the given ID exists, or when the contact belongs t
 
 ## 4. Search Contact
 
-> **Status: Planned, not implemented yet.** Error bodies below follow the standard error envelope used by the application.
+Search the contacts of the authenticated user with filter options and pagination.
 
-Search contacts with filter options and pagination.
-
+* **Status**: Implemented
 * **URL**: `/api/contacts`
 * **Method**: `GET`
 * **Headers**:
-    * `X-API-TOKEN: {token}`
-    * `Accept: application/json`
+  * `X-API-TOKEN: {token}`
+  * `Accept: application/json`
 * **Query Parameters**:
-    * `name`: (Optional) Search string for `firstName` or `lastName`
-    * `email`: (Optional) Search string for `email`
-    * `phone`: (Optional) Search string for `phone`
-    * `page`: (Optional, default: 0) Page number
-    * `size`: (Optional, default: 10) Number of items per page
+
+| Parameter | Required | Default | Rules |
+|---|---|---|---|
+| `name` | No | | Search string for `firstName` or `lastName` |
+| `email` | No | | Search string for `email` |
+| `phone` | No | | Search string for `phone` |
+| `page` | No | `0` | Zero-based page number. Must be at least `0` |
+| `size` | No | `10` | Number of items per page. Must be between `1` and `100` |
+
+The request has no body.
+
+* This is a read-only operation: nothing is modified.
+* Only the authenticated user's own contacts are searched. Contacts of other users are never returned.
+* Each filter (`name`, `email`, `phone`) is a "contains" match. `name` matches either `firstName` or `lastName`. When several filters are sent, a contact must match all of them.
+* Leading and trailing whitespace is removed from `name`, `email`, and `phone`. A filter that is empty or blank is ignored.
+* Whether matching is case-insensitive depends on the database collation. It is case-insensitive with the default MySQL collation.
+* The order of the results is not specified, because no explicit sort is applied.
+* When nothing matches, the response is `200 OK` with an empty `data` list and `totalPage` `0`.
+* Authentication is checked before the query parameters are validated, so an invalid token returns `401` even if a parameter is also invalid.
+* Optional contact fields that have no value are returned as `null`.
 
 ### Response
 
@@ -353,7 +367,55 @@ Search contacts with filter options and pagination.
 }
 ```
 
+| Field | Description |
+|---|---|
+| `paging.currentPage` | Zero-based number of the returned page |
+| `paging.totalPage` | Total number of pages. `0` when there is no result |
+| `paging.size` | Requested page size |
+
+Success with no matching contact:
+
+```json
+{
+  "data": [],
+  "paging": {
+    "currentPage": 0,
+    "totalPage": 0,
+    "size": 10
+  }
+}
+```
+
+#### Bad Request (400 Bad Request): invalid query parameter
+
+```json
+{
+  "errors": {
+    "code": "400 BAD_REQUEST",
+    "message": "Request validation failed",
+    "details": [
+      {
+        "field": "size",
+        "message": "must be less than or equal to 100"
+      }
+    ]
+  }
+}
+```
+
+Validation messages per parameter:
+
+| Parameter | Violation | `message` |
+|---|---|---|
+| `page` | less than `0` | `must be greater than or equal to 0` |
+| `size` | less than `1` | `must be greater than or equal to 1` |
+| `size` | more than `100` | `must be less than or equal to 100` |
+
+A `page` or `size` value that is not a number is also rejected with `400 Bad Request`, and `details` names the parameter.
+
 #### Unauthorized (401 Unauthorized)
+
+Returned when the `X-API-TOKEN` header is missing or blank, the token is unknown, or the token has expired.
 
 ```json
 {
@@ -375,8 +437,8 @@ Delete a contact by ID.
 * **URL**: `/api/contacts/{contactId}`
 * **Method**: `DELETE`
 * **Headers**:
-    * `X-API-TOKEN: {token}`
-    * `Accept: application/json`
+  * `X-API-TOKEN: {token}`
+  * `Accept: application/json`
 
 ### Response
 
