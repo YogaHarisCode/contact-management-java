@@ -98,7 +98,7 @@ public class ContactController {
         Page<ContactResponse> search = contactService.search(user, request);
         return WebResponse.<List<ContactResponse>>builder()
                 .data(search.getContent())
-                .pagingResponse(PagingResponse.builder()
+                .paging(PagingResponse.builder()
                         .currentPage(search.getNumber())
                         .totalPage(search.getTotalPages())
                         .size(search.getSize())

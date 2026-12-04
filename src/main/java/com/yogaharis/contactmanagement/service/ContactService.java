@@ -133,29 +133,32 @@ public class ContactService {
 
     @Transactional(readOnly = true)
     public Page<ContactResponse> search(User user, SearchContactRequest request){
-        List<Predicate> predicates = new ArrayList<>();
+        String name = normalize(request.getName());
+        String email = normalize(request.getEmail());
+        String phone = normalize(request.getPhone());
 
         Specification<Contact> specification = (root, query, criteriaBuilder) -> {
+            List<Predicate> predicates = new ArrayList<>();
             predicates.add(
                     criteriaBuilder.equal(root.get("user"), user)
             );
 
-            if (Objects.nonNull(request.getName())){
+            if (Objects.nonNull(name)){
                 predicates.add(criteriaBuilder.or(
-                        criteriaBuilder.like(root.get("firstName"), "%" + request.getName() + "%"),
-                        criteriaBuilder.like(root.get("lastName"), "%" + request.getName() + "%")
+                        criteriaBuilder.like(root.get("firstName"), "%" + name + "%"),
+                        criteriaBuilder.like(root.get("lastName"), "%" + name + "%")
                 ));
             }
 
-            if (Objects.nonNull(request.getEmail())){
+            if (Objects.nonNull(email)){
                 predicates.add(
-                        criteriaBuilder.like(root.get("email"), "%" + request.getEmail() + "%")
+                        criteriaBuilder.like(root.get("email"), "%" + email + "%")
                 );
             }
 
-            if (Objects.nonNull(request.getPhone())){
+            if (Objects.nonNull(phone)){
                 predicates.add(
-                        criteriaBuilder.like(root.get("phone"), "%" + request.getPhone() + "%")
+                        criteriaBuilder.like(root.get("phone"), "%" + phone + "%")
                 );
             }
 

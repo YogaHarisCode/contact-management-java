@@ -2,6 +2,7 @@ package com.yogaharis.contactmanagement.service;
 
 import com.yogaharis.contactmanagement.dto.ContactResponse;
 import com.yogaharis.contactmanagement.dto.CreateContactRequest;
+import com.yogaharis.contactmanagement.dto.SearchContactRequest;
 import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
 import com.yogaharis.contactmanagement.entity.Contact;
 import com.yogaharis.contactmanagement.entity.User;
@@ -9,15 +10,20 @@ import com.yogaharis.contactmanagement.repository.ContactRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.*;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -592,8 +598,121 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    // ---------------------------------------------------------- SEARCH
+
+    @Test
+    void testSearchContactWithoutFiltersSuccess() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        Contact contact1 = getExistingContact(UUID.randomUUID().toString(), user);
+
+        Contact contact2 = getExistingContact(UUID.randomUUID().toString(), user);
+        contact2.setFirstName("Herfina");
+        contact2.setLastName("Nabilla Zulman");
+        contact2.setEmail("fina@example.com");
+        contact2.setPhone("081398765432");
+
+        SearchContactRequest request = SearchContactRequest.builder().build();
+
+        mockSearchResult(List.of(contact1, contact2), 2);
+
+        // act
+        Page<ContactResponse> result = contactService.search(user, request);
+
+        // assert
+        assertEquals(0, result.getNumber());
+        assertEquals(10, result.getSize());
+        assertEquals(1, result.getTotalPages());
+        assertEquals(2, result.getTotalElements());
+        assertEquals(2, result.getContent().size());
+
+        assertContactMatches(contact1, result.getContent().getFirst());
+        assertContactMatches(contact2, result.getContent().getLast());
+
+        // verify
+        SearchCall call = captureSearchCall();
+
+        assertEquals(0, call.pageable().getPageNumber());
+        assertEquals(10, call.pageable().getPageSize());
+
+        verifyNoMoreInteractions(contactRepository);
+    }
+
+    @Test
+    void testSearchContactEmptyResult() {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        SearchContactRequest request = SearchContactRequest.builder()
+                .name("NoMatch")
+                .page(1)
+                .size(5)
+                .build();
+
+        when(contactRepository.findAll(ArgumentMatchers.<Specification<Contact>>any(), any(Pageable.class)))
+                .thenAnswer(invocation -> Page.empty(invocation.<Pageable>getArgument(1)));
+
+        // act
+        Page<ContactResponse> result = contactService.search(user, request);
+
+        // assert
+        assertTrue(result.getContent().isEmpty());
+        assertEquals(0, result.getTotalPages());
+        assertEquals(0, result.getTotalElements());
+        assertEquals(1, result.getNumber());
+        assertEquals(5, result.getSize());
+
+        // verify
+        captureSearchCall();
+        verifyNoMoreInteractions(contactRepository);
+    }
+
+    @ParameterizedTest(name = "page={0}, size={1}")
+    @CsvSource({"-1, 10", "0, 0", "0, -5"})
+    void testSearchContactInvalidPagination(int page, int size) {
+        // arrange
+        User user = getAuthenticatedUser();
+
+        SearchContactRequest request = SearchContactRequest.builder()
+                .page(page)
+                .size(size)
+                .build();
+
+        // act & assert
+        assertThrows(IllegalArgumentException.class, () -> contactService.search(user, request));
+
+        // verify
+        verifyNoInteractions(contactRepository);
+    }
 
     // ---------------------------------------------------------- HELPER
+    private record SearchCall(Specification<Contact> specification, Pageable pageable) {
+    }
+
+    private void mockSearchResult(List<Contact> contacts, long total) {
+        when(contactRepository.findAll(ArgumentMatchers.<Specification<Contact>>any(), any(Pageable.class)))
+                .thenAnswer(invocation -> new PageImpl<>(contacts, invocation.<Pageable>getArgument(1), total));
+    }
+
+    @SuppressWarnings("unchecked")
+    private SearchCall captureSearchCall() {
+        ArgumentCaptor<Specification<Contact>> specificationCaptor =
+                ArgumentCaptor.forClass((Class<Specification<Contact>>) (Class<?>) Specification.class);
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+
+        verify(contactRepository).findAll(specificationCaptor.capture(), pageableCaptor.capture());
+
+        return new SearchCall(specificationCaptor.getValue(), pageableCaptor.getValue());
+    }
+
+    private void assertContactMatches(Contact expected, ContactResponse actual) {
+        assertEquals(expected.getId(), actual.getId());
+        assertEquals(expected.getFirstName(), actual.getFirstName());
+        assertEquals(expected.getLastName(), actual.getLastName());
+        assertEquals(expected.getEmail(), actual.getEmail());
+        assertEquals(expected.getPhone(), actual.getPhone());
+    }
 
     /**
      * Creates a minimal in-memory {@link User} that stands in for a second, different user.
