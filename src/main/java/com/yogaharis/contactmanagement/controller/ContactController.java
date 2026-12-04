@@ -90,6 +90,20 @@ public class ContactController {
         return WebResponse.<ContactResponse>builder().data(response).build();
     }
 
+    /**
+     * Searches the contacts of the authenticated user ({@code GET /api/contacts}).
+     *
+     * <p>Produces JSON and takes no request body. The filters and paging options are read from the
+     * query string into a {@link SearchContactRequest}. Responds with {@code 200 OK} (an empty
+     * {@code data} list when nothing matches); authentication failures return {@code 401}
+     * (checked first, because {@code user} is declared before the query parameters), and invalid
+     * query parameters return {@code 400}.</p>
+     *
+     * @param user    the authenticated user, resolved from the {@code X-API-TOKEN} header
+     * @param request the search filters and paging options, validated with {@code @Valid}
+     * @return a {@link WebResponse} whose {@code data} holds the contacts of the requested page and
+     *         whose {@code paging} holds the current page, total pages, and page size
+     */
     @GetMapping(
             path = "/api/contacts",
             produces = MediaType.APPLICATION_JSON_VALUE

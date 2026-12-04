@@ -34,10 +34,12 @@ import static org.mockito.Mockito.*;
  * Unit test for {@link ContactService}.
  *
  * <p>Runs with Mockito only (no Spring context, no database): {@link ContactRepository} is
- * mocked, so the test covers the service's own logic for creating, updating, and retrieving a
- * contact: building or loading the {@link Contact}, trimming and normalizing fields, the
- * not-found behavior when the contact is missing or owned by another user, and mapping the
- * entity to a {@link ContactResponse}.</p>
+ * mocked, so the test covers the service's own logic for creating, updating, retrieving, and
+ * searching contacts: building or loading the {@link Contact}, trimming and normalizing fields,
+ * the not-found behavior when the contact is missing or owned by another user, building the
+ * page request for a search, and mapping the entity to a {@link ContactResponse}. The filter
+ * predicates of a search are not executed here, because they only run against a real database
+ * (see {@code ContactControllerTest}).</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -600,6 +602,10 @@ public class ContactServiceTest {
 
     // ---------------------------------------------------------- SEARCH
 
+    /**
+     * Given a request without filters, the repository is queried with the default page request
+     * (page 0, size 10) and every returned contact is mapped to a {@link ContactResponse}.
+     */
     @Test
     void testSearchContactWithoutFiltersSuccess() {
         // arrange
@@ -639,6 +645,10 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * When the repository returns an empty page, the service returns an empty page with zero total
+     * pages and keeps the requested page number and size.
+     */
     @Test
     void testSearchContactEmptyResult() {
         // arrange
@@ -668,6 +678,14 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * A negative page or a size below 1 makes {@code PageRequest.of} throw
+     * {@link IllegalArgumentException} before the repository is touched. The upper limit of
+     * {@code size} (100) is enforced by bean validation in the web layer, not by the service.
+     *
+     * @param page the page number passed to the service
+     * @param size the page size passed to the service
+     */
     @ParameterizedTest(name = "page={0}, size={1}")
     @CsvSource({"-1, 10", "0, 0", "0, -5"})
     void testSearchContactInvalidPagination(int page, int size) {
@@ -687,14 +705,33 @@ public class ContactServiceTest {
     }
 
     // ---------------------------------------------------------- HELPER
+
+    /**
+     * The two arguments handed to {@code contactRepository.findAll} during a search.
+     *
+     * @param specification the filter built by the service
+     * @param pageable      the page request built by the service
+     */
     private record SearchCall(Specification<Contact> specification, Pageable pageable) {
     }
 
+    /**
+     * Stubs {@code findAll} to return the given contacts as a page that uses the {@code Pageable}
+     * the service passed in.
+     *
+     * @param contacts the contacts on the returned page
+     * @param total    the total number of matching contacts reported by the page
+     */
     private void mockSearchResult(List<Contact> contacts, long total) {
         when(contactRepository.findAll(ArgumentMatchers.<Specification<Contact>>any(), any(Pageable.class)))
                 .thenAnswer(invocation -> new PageImpl<>(contacts, invocation.<Pageable>getArgument(1), total));
     }
 
+    /**
+     * Verifies that {@code findAll} was called once and captures its arguments.
+     *
+     * @return the captured specification and page request
+     */
     @SuppressWarnings("unchecked")
     private SearchCall captureSearchCall() {
         ArgumentCaptor<Specification<Contact>> specificationCaptor =
@@ -706,6 +743,12 @@ public class ContactServiceTest {
         return new SearchCall(specificationCaptor.getValue(), pageableCaptor.getValue());
     }
 
+    /**
+     * Asserts that a response carries the same ID and personal fields as the given contact.
+     *
+     * @param expected the contact entity
+     * @param actual   the response mapped from it
+     */
     private void assertContactMatches(Contact expected, ContactResponse actual) {
         assertEquals(expected.getId(), actual.getId());
         assertEquals(expected.getFirstName(), actual.getFirstName());

@@ -34,9 +34,10 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>Boots the full Spring context with the {@code test} profile and the real database
  * ({@code contact_management_test}); nothing is mocked. It checks the whole flow of
- * {@code POST /api/contacts}, {@code PUT /api/contacts/{contactId}}, and
- * {@code GET /api/contacts/{contactId}}: token authentication, service logic, and what is
- * actually persisted. Tables are emptied before each test.</p>
+ * {@code POST /api/contacts}, {@code PUT /api/contacts/{contactId}},
+ * {@code GET /api/contacts/{contactId}}, and {@code GET /api/contacts} (search): token
+ * authentication, service logic, query filtering and paging, and what is actually persisted.
+ * Tables are emptied before each test.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -989,6 +990,15 @@ public class ContactControllerTest {
 
     // ---------------------------------------------------------- SEARCH
 
+    /**
+     * Without query parameters, the search returns only the first page (10 items) of the
+     * authenticated user's own contacts, never the contacts of another user, with the default
+     * {@code paging} metadata.
+     *
+     * <p>The expected IDs are the 10 smallest IDs of user A, assuming results are ordered by
+     * {@code id} ascending. {@code ContactService.search} does not set an explicit sort yet, so
+     * this ordering is not guaranteed by the production code.</p>
+     */
     @Test
     void testSearchContactAllOwnedContactsDefaultPaging() {
         // arrange
@@ -1018,6 +1028,7 @@ public class ContactControllerTest {
         List<String> actualIds = response.getData().stream().map(ContactResponse::getId).toList();
 
         assertEquals(expectedIds, actualIds);
+        // None of user B's contacts may appear in user A's result.
         assertTrue(Collections.disjoint(actualIds, idsB));
 
         assertEquals(0, response.getPaging().getCurrentPage());
@@ -1025,6 +1036,12 @@ public class ContactControllerTest {
         assertEquals(2, response.getPaging().getTotalPage());
     }
 
+    /**
+     * The {@code name} filter matches a substring of either the first name or the last name, and
+     * only among the authenticated user's contacts. The test searches with different letter cases;
+     * a match regardless of case relies on the database collation (the query itself does not
+     * change case), which is case-insensitive for the default MySQL collation.
+     */
     @Test
     void testSearchContactFilterByNameMatchesFirstNameOrLastNameCaseInsensitive() {
         // arrange
@@ -1034,6 +1051,7 @@ public class ContactControllerTest {
         Contact byFirstName = saveContact(userA, "Yoga", "Santoso", "a@example.com", "0811");
         Contact byLastName = saveContact(userA, "Budi", "Yogatama", "b@example.com", "0822");
         saveContact(userA, "Siti", "Rahma", "c@example.com", "0833");
+        // Matches the keyword but belongs to another user, so it must not be returned.
         saveContact(userB, "Yoga", "Other", "d@example.com", "0844");
 
         Set<String> expectedIds = Set.of(byFirstName.getId(), byLastName.getId());
@@ -1052,14 +1070,22 @@ public class ContactControllerTest {
         }
     }
 
+    /**
+     * Several filters are combined with AND: only the contact that satisfies {@code name},
+     * {@code email}, and {@code phone} at the same time is returned. Each other contact fails
+     * exactly one of the three filters.
+     */
     @Test
     void testSearchContactFilterByEmailAndPhoneCombinedWithAnd() {
         // arrange
         User user = getAuthenticatedUser();
 
         Contact matching = saveContact(user, "Yoga", "Santoso", "yoga@example.com", "081100");
+        // Fails the email filter.
         saveContact(user, "Yoga", "Pratama", "yoga@other.com", "081100");
+        // Fails the phone filter.
         saveContact(user, "Yoga", "Wijaya", "yoga@example.com", "082200");
+        // Fails the name filter.
         saveContact(user, "Budi", "Santoso", "budi@example.com", "081100");
 
         // act
@@ -1076,6 +1102,10 @@ public class ContactControllerTest {
         assertEquals(1, response.getPaging().getTotalPage());
     }
 
+    /**
+     * A filter with leading and trailing spaces is trimmed before matching, and filters that
+     * contain only spaces are ignored (the search then behaves as if they were not sent).
+     */
     @Test
     void testSearchContactTrimsAndIgnoresBlankParameters() {
         // arrange
@@ -1106,6 +1136,14 @@ public class ContactControllerTest {
         );
     }
 
+    /**
+     * With 15 contacts and a page size of 10, page 0 holds 10 items and page 1 holds the
+     * remaining 5, with no item repeated between the pages, and {@code paging} reports 2 pages.
+     *
+     * <p>The expected pages are slices of the IDs sorted ascending, assuming results are ordered
+     * by {@code id} ascending. {@code ContactService.search} does not set an explicit sort yet,
+     * so this ordering is not guaranteed by the production code.</p>
+     */
     @Test
     void testSearchContactPaginationAndSorting() {
         // arrange
@@ -1131,6 +1169,7 @@ public class ContactControllerTest {
         assertEquals(allIds.subList(0, 10), firstIds);
         assertEquals(allIds.subList(10, 15), secondIds);
 
+        // All 15 IDs appear exactly once across the two pages.
         assertEquals(15, new HashSet<>(Stream.concat(firstIds.stream(), secondIds.stream()).toList()).size());
 
         assertEquals(0, firstPage.getPaging().getCurrentPage());
@@ -1142,6 +1181,11 @@ public class ContactControllerTest {
         assertEquals(10, secondPage.getPaging().getSize());
     }
 
+    /**
+     * A filter that matches nothing, and a user who has no contacts at all, both return
+     * {@code 200 OK} with an empty {@code data} list, {@code totalPage 0}, and the requested
+     * (or default) page number and size.
+     */
     @Test
     void testSearchContactEmptyResult() {
         // arrange
@@ -1156,6 +1200,7 @@ public class ContactControllerTest {
                 Map.of("name", "NoMatch", "page", "1", "size", "5")
         );
 
+        // User B has no contacts of their own.
         WebResponse<List<ContactResponse>> noContacts = getSearchOk(userB.getToken(), Map.of());
 
         // assert
@@ -1176,6 +1221,14 @@ public class ContactControllerTest {
         assertEquals(10, noContacts.getPaging().getSize());
     }
 
+    /**
+     * A negative page, a size of 0, and a size above 100 are rejected with {@code 400 Bad Request}
+     * and a validation error that names the offending parameter.
+     *
+     * @param parameter the query parameter that is sent ({@code page} or {@code size})
+     * @param value     the invalid value sent for that parameter
+     * @param message   the expected validation message for that parameter
+     */
     @ParameterizedTest(name = "{0}={1}")
     @CsvSource({
             "page, -1, must be greater than or equal to 0",
@@ -1206,6 +1259,13 @@ public class ContactControllerTest {
                 .anyMatch(errorDetail -> errorDetail.getField().equals(parameter) && errorDetail.getMessage().equals(message)));
     }
 
+    /**
+     * A missing token, an unknown token, and an expired token are all rejected with
+     * {@code 401 Unauthorized}. Contacts exist for both the valid user and the expired user, so
+     * the rejection comes from authentication and not from an empty result.
+     *
+     * @param scenario which kind of invalid token is sent
+     */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"missing token", "unknown token", "expired token"})
     void testSearchContactUnauthorized(String scenario) {
@@ -1213,6 +1273,7 @@ public class ContactControllerTest {
         User user = getAuthenticatedUser();
         saveContact(user, "Yoga", "Santoso", "yoga@example.com", "081100");
 
+        // A real user whose token expired five minutes ago.
         User expiredUser = saveUser("ExpiredUser", "Expired-Token", Instant.now().minus(Duration.ofMinutes(5)));
         saveContact(expiredUser, "Budi", "Pratama", "budi@example.com", "082200");
 
@@ -1240,10 +1301,26 @@ public class ContactControllerTest {
     }
 
     // ---------------------------------------------------------- HELPER
+
+    /**
+     * Saves a user whose token is valid for one more day.
+     *
+     * @param username the username (primary key) of the user
+     * @param token    the API token of the user
+     * @return the saved user
+     */
     private User saveUser(String username, String token) {
         return saveUser(username, token, Instant.now().plus(Duration.ofDays(1)));
     }
 
+    /**
+     * Saves a user with the given token and expiry time.
+     *
+     * @param username  the username (primary key) of the user
+     * @param token     the API token of the user
+     * @param expiredAt the moment the token expires
+     * @return the saved user
+     */
     private User saveUser(String username, String token, Instant expiredAt) {
         User user = new User();
         user.setUsername(username);
@@ -1254,6 +1331,16 @@ public class ContactControllerTest {
         return userRepository.save(user);
     }
 
+    /**
+     * Saves a contact owned by the given user.
+     *
+     * @param user      the owner of the contact
+     * @param firstName the first name
+     * @param lastName  the last name
+     * @param email     the email
+     * @param phone     the phone number
+     * @return the saved contact, including its generated ID
+     */
     private Contact saveContact(User user, String firstName, String lastName, String email, String phone) {
         Contact contact = new Contact();
         contact.setUser(user);
@@ -1264,6 +1351,13 @@ public class ContactControllerTest {
         return contactRepository.save(contact);
     }
 
+    /**
+     * Sends {@code GET /api/contacts} with the given query parameters.
+     *
+     * @param token  the value of the {@code X-API-TOKEN} header; when {@code null} the header is not sent
+     * @param params the query parameters (name to value); values are passed as URI variables so special characters are encoded
+     * @return the response spec to assert on
+     */
     private RestTestClient.ResponseSpec getSearch(String token, Map<String, String> params) {
         List<Map.Entry<String, String>> entries = new ArrayList<>(params.entrySet());
 
@@ -1284,6 +1378,13 @@ public class ContactControllerTest {
                 .exchange();
     }
 
+    /**
+     * Sends {@code GET /api/contacts}, expects {@code 200 OK}, and reads the body.
+     *
+     * @param token  the value of the {@code X-API-TOKEN} header
+     * @param params the query parameters (name to value)
+     * @return the parsed response, with the contacts in {@code data} and the paging metadata in {@code paging}
+     */
     private WebResponse<List<ContactResponse>> getSearchOk(String token, Map<String, String> params) {
         return getSearch(token, params)
                 .expectStatus().isOk()

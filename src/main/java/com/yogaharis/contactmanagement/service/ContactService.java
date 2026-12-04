@@ -27,8 +27,9 @@ import java.util.Objects;
 /**
  * Business logic for managing contacts.
  *
- * <p>Currently supports creating a contact, updating an existing contact, and retrieving a
- * single contact, all on behalf of an authenticated user.</p>
+ * <p>Currently supports creating a contact, updating an existing contact, retrieving a
+ * single contact, and searching contacts with filters and pagination, all on behalf of an
+ * authenticated user.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -131,6 +132,26 @@ public class ContactService {
         return toContactResponse(contact);
     }
 
+    /**
+     * Searches the contacts of the given user with optional filters and pagination.
+     *
+     * <p>This is a read-only operation. The search is always scoped to the owner, so contacts of
+     * other users are never returned. The {@code name}, {@code email}, and {@code phone} filters
+     * are trimmed first, and a filter that is {@code null}, empty, or blank is ignored. Every
+     * filter that remains is a "contains" match ({@code LIKE %value%}), and all filters are
+     * combined with AND. {@code name} matches either {@code firstName} or {@code lastName}.
+     * Whether the match is case-insensitive depends on the database collation, because the query
+     * does not change the case of the values.</p>
+     *
+     * <p>No explicit sort is applied, so the order of the results is not specified.</p>
+     *
+     * @param user    the authenticated owner whose contacts are searched
+     * @param request the filters and paging options; {@code page} and {@code size} must not be {@code null}
+     * @return the requested page of contacts; the page is empty (zero total pages) when nothing matches
+     * @throws IllegalArgumentException if {@code page} is negative or {@code size} is less than 1
+     *                                  (thrown by {@link PageRequest#of(int, int)}; the web layer
+     *                                  rejects these values with {@code 400} before the service is called)
+     */
     @Transactional(readOnly = true)
     public Page<ContactResponse> search(User user, SearchContactRequest request){
         String name = normalize(request.getName());
@@ -139,10 +160,12 @@ public class ContactService {
 
         Specification<Contact> specification = (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
+            // The owner filter is always applied, so a user only sees their own contacts.
             predicates.add(
                     criteriaBuilder.equal(root.get("user"), user)
             );
 
+            // The name filter matches the first name OR the last name.
             if (Objects.nonNull(name)){
                 predicates.add(criteriaBuilder.or(
                         criteriaBuilder.like(root.get("firstName"), "%" + name + "%"),
@@ -162,6 +185,7 @@ public class ContactService {
                 );
             }
 
+            // All predicates are combined with AND.
             return query.where(predicates).getRestriction();
         };
 

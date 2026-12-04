@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
  * Standard envelope for every API response.
  *
  * <p>A successful response carries {@code data}; a failed one carries {@code errors}.
+ * A list response (search) also carries {@code paging}.
  * The field that does not apply is omitted from the JSON output.</p>
  *
  * @param <T> the type of the response payload
@@ -28,5 +29,6 @@ public class WebResponse <T>{
     /** Error information. {@code null} (and omitted) when the request succeeded. */
     private ErrorResponse errors;
 
+    /** Paging metadata, serialized as {@code paging}. {@code null} (and omitted) unless the response is a paged list. */
     private PagingResponse paging;
 }
