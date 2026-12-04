@@ -2,16 +2,27 @@ package com.yogaharis.contactmanagement.service;
 
 import com.yogaharis.contactmanagement.dto.ContactResponse;
 import com.yogaharis.contactmanagement.dto.CreateContactRequest;
+import com.yogaharis.contactmanagement.dto.SearchContactRequest;
 import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
 import com.yogaharis.contactmanagement.entity.Contact;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.repository.ContactRepository;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Business logic for managing contacts.
@@ -118,6 +129,49 @@ public class ContactService {
 
         log.info("Contact retrieved successfully: username={}, contactId={}", user.getUsername(), contact.getId());
         return toContactResponse(contact);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ContactResponse> search(User user, SearchContactRequest request){
+        List<Predicate> predicates = new ArrayList<>();
+
+        Specification<Contact> specification = (root, query, criteriaBuilder) -> {
+            predicates.add(
+                    criteriaBuilder.equal(root.get("user"), user)
+            );
+
+            if (Objects.nonNull(request.getName())){
+                predicates.add(criteriaBuilder.or(
+                        criteriaBuilder.like(root.get("firstName"), "%" + request.getName() + "%"),
+                        criteriaBuilder.like(root.get("lastName"), "%" + request.getName() + "%")
+                ));
+            }
+
+            if (Objects.nonNull(request.getEmail())){
+                predicates.add(
+                        criteriaBuilder.like(root.get("email"), "%" + request.getEmail() + "%")
+                );
+            }
+
+            if (Objects.nonNull(request.getPhone())){
+                predicates.add(
+                        criteriaBuilder.like(root.get("phone"), "%" + request.getPhone() + "%")
+                );
+            }
+
+            return query.where(predicates).getRestriction();
+        };
+
+        Pageable pageable = PageRequest.of(request.getPage(), request.getSize());
+        Page<Contact> contacts = contactRepository.findAll(specification, pageable);
+
+        List<ContactResponse> list = contacts.getContent().stream()
+                .map(this::toContactResponse)
+                .toList();
+
+        log.info("Search contacts completed: username={}, page={}, size={}, totalElements={}",
+                user.getUsername(), request.getPage(), request.getSize(), contacts.getTotalElements());
+        return new PageImpl<>(list, pageable, contacts.getTotalElements());
     }
 
     /**

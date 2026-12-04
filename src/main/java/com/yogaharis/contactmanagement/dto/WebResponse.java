@@ -27,4 +27,6 @@ public class WebResponse <T>{
 
     /** Error information. {@code null} (and omitted) when the request succeeded. */
     private ErrorResponse errors;
+
+    private PagingResponse pagingResponse;
 }

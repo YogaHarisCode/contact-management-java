@@ -1,15 +1,15 @@
 package com.yogaharis.contactmanagement.controller;
 
-import com.yogaharis.contactmanagement.dto.ContactResponse;
-import com.yogaharis.contactmanagement.dto.CreateContactRequest;
-import com.yogaharis.contactmanagement.dto.UpdateContactRequest;
-import com.yogaharis.contactmanagement.dto.WebResponse;
+import com.yogaharis.contactmanagement.dto.*;
 import com.yogaharis.contactmanagement.entity.User;
 import com.yogaharis.contactmanagement.service.ContactService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 /**
  * REST controller for contact endpoints under {@code /api/contacts}.
@@ -61,7 +61,7 @@ public class ContactController {
      * @return a {@link WebResponse} whose {@code data} holds the updated contact
      */
     @PutMapping(
-            path = "api/contacts/{contactId}",
+            path = "/api/contacts/{contactId}",
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE
     )
@@ -88,5 +88,22 @@ public class ContactController {
     public WebResponse<ContactResponse> get(User user, @PathVariable("contactId") String contactId){
         ContactResponse response = contactService.get(user, contactId);
         return WebResponse.<ContactResponse>builder().data(response).build();
+    }
+
+    @GetMapping(
+            path = "/api/contacts",
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    public WebResponse<List<ContactResponse>> search(User user, @Valid @ModelAttribute SearchContactRequest request){
+        Page<ContactResponse> search = contactService.search(user, request);
+        return WebResponse.<List<ContactResponse>>builder()
+                .data(search.getContent())
+                .pagingResponse(PagingResponse.builder()
+                        .currentPage(search.getNumber())
+                        .totalPage(search.getTotalPages())
+                        .size(search.getSize())
+                        .build())
+                .build();
+
     }
 }
