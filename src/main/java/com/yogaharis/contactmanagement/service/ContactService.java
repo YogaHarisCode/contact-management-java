@@ -201,6 +201,18 @@ public class ContactService {
         return new PageImpl<>(list, pageable, contacts.getTotalElements());
     }
 
+    @Transactional
+    public void delete(User user, String contactId){
+        Contact contact = contactRepository.findByUserAndId(user, contactId)
+                .orElseThrow(() -> {
+                    log.warn("deleted failed: username={}, contactId={}", user.getUsername(), contactId);
+                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found");
+                });
+
+        contactRepository.delete(contact);
+        log.info("Delete successfully: username={}, contactId={}", user.getUsername(), contactId);
+    }
+
     /**
      * Cleans an optional text value.
      *
