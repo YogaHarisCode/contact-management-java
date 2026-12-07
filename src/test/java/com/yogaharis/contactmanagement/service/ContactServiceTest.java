@@ -13,10 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
-import org.mockito.ArgumentMatchers;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
+import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.domain.Specification;
@@ -703,6 +700,73 @@ public class ContactServiceTest {
         // verify
         verifyNoInteractions(contactRepository);
     }
+
+    // ---------------------------------------------------------- REMOVE
+
+    @Test
+    void testRemoveContactSuccess() {
+        // arrange
+        User user = new User();
+        user.setUsername("JohnDoe");
+
+        String contactId = UUID.randomUUID().toString();
+
+        when(contactRepository.findByUserAndId(any(User.class), anyString()))
+                .thenAnswer(invocation -> {
+                    Contact contact = new Contact();
+                    contact.setId(invocation.getArgument(1));
+                    contact.setUser(invocation.getArgument(0));
+                    contact.setFirstName("Yoga");
+
+                    return Optional.of(contact);
+                });
+
+        // act
+        contactService.delete(user, contactId);
+
+        // assert
+        InOrder inOrder = inOrder(contactRepository);
+        inOrder.verify(contactRepository).findByUserAndId(user, contactId);
+
+        ArgumentCaptor<Contact> contactArgumentCaptor = ArgumentCaptor.forClass(Contact.class);
+        inOrder.verify(contactRepository).delete(contactArgumentCaptor.capture());
+
+        Contact value = contactArgumentCaptor.getValue();
+
+        assertEquals(contactId, value.getId());
+        assertEquals("Yoga", value.getFirstName());
+
+        assertSame(user, value.getUser());
+
+        verifyNoMoreInteractions(contactRepository);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"c0957f1f-dfc0-4a61-a483-d27a83047441", "contact-id-1"})
+    void testRemoveContactNotFound(String contactId) {
+        // arrange
+        User user = new User();
+        user.setUsername("JohnDoe");
+
+        when(contactRepository.findByUserAndId(any(User.class), anyString()))
+                .thenReturn(Optional.empty());
+
+        // act
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class, () -> contactService.delete(user, contactId));
+
+        // assert
+        assertDoesNotThrow(() -> UUID.fromString("c0957f1f-dfc0-4a61-a483-d27a83047441"));
+        assertThrows(IllegalArgumentException.class, () -> UUID.fromString("contact-id-1"));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals("Contact is not found", exception.getReason());
+
+        verify(contactRepository).findByUserAndId(user, contactId);
+        verify(contactRepository, never()).delete(any(Contact.class));
+
+        verifyNoMoreInteractions(contactRepository);
+    }
+
 
     // ---------------------------------------------------------- HELPER
 
