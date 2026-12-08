@@ -38,10 +38,10 @@ import static org.mockito.Mockito.*;
  *
  * <p>Only the web layer is loaded. {@link UserRepository} and {@link ContactService} are mocked,
  * so the test covers the HTTP contract of {@code POST /api/contacts},
- * {@code PUT /api/contacts/{contactId}}, {@code GET /api/contacts/{contactId}}, and
- * {@code GET /api/contacts} (search): token authentication, request validation, query parameter
- * binding, JSON parsing, and the response envelope (including {@code paging}). No database is
- * used.</p>
+ * {@code PUT /api/contacts/{contactId}}, {@code GET /api/contacts/{contactId}},
+ * {@code GET /api/contacts} (search), and {@code DELETE /api/contacts/{contactId}}: token
+ * authentication, request validation, query parameter binding, JSON parsing, and the response
+ * envelope (including {@code paging}). No database is used.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -1180,7 +1180,186 @@ public class ContactControllerWebMvcTest {
         verifyNoInteractions(contactService);
     }
 
+    // ---------------------------------------------------------- REMOVE
+
+    /**
+     * Given a valid token, {@code DELETE /api/contacts/{contactId}} returns {@code 200 OK} with
+     * {@code "OK"} in {@code data} and forwards the authenticated user and path ID to the service.
+     */
+    @Test
+    void testRemoveContactSuccess() {
+        // arrange
+        String tokenValid = UUID.randomUUID().toString();
+
+        User user = new User();
+        user.setUsername("JohnDoe");
+        user.setToken(tokenValid);
+        user.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(1)).toEpochMilli());
+
+        String contactId = UUID.randomUUID().toString();
+
+        when(userRepository.findByToken(tokenValid))
+                .thenReturn(Optional.of(user));
+
+        // act
+        WebResponse<String> response = client.delete()
+                .uri("/api/contacts/{contactId}", contactId)
+                .header("X-API-TOKEN", tokenValid)
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(new ParameterizedTypeReference<WebResponse<String>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getErrors());
+
+        assertEquals("OK", response.getData());
+
+        // verify
+        verify(userRepository).findByToken(tokenValid);
+        verify(contactService).delete(user, contactId);
+
+        verifyNoMoreInteractions(userRepository, contactService);
+    }
+
+    /**
+     * When the service throws {@code 404 Not Found} ("Contact is not found"), the endpoint
+     * responds with {@code 404} and the standard error envelope.
+     */
+    @Test
+    void testRemoveContactNotFound() {
+        // arrange
+        String tokenValid = UUID.randomUUID().toString();
+
+        User user = new User();
+        user.setUsername("JohnDoe");
+        user.setToken(tokenValid);
+        user.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(1)).toEpochMilli());
+
+        String contactId = UUID.randomUUID().toString();
+
+        when(userRepository.findByToken(tokenValid))
+                .thenReturn(Optional.of(user));
+
+        doThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found"))
+                .when(contactService)
+                .delete(user, contactId);
+
+        // act
+        WebResponse<Void> response = client.delete()
+                .uri("/api/contacts/{contactId}", contactId)
+                .header("X-API-TOKEN", tokenValid)
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
+
+        // verify
+        verify(userRepository).findByToken(tokenValid);
+        verify(contactService).delete(user, contactId);
+
+        verifyNoMoreInteractions(userRepository, contactService);
+    }
+
+    /**
+     * Missing header, empty token, unknown token, and expired token are rejected with
+     * {@code 401 Unauthorized} before {@code contactService.delete} is invoked.
+     *
+     * @param scenario the scenario name, used as the display name of the test
+     * @param token    the token sent in {@code X-API-TOKEN}; {@code null} omits the header
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource({"invalidTokenHeaders"})
+    void testRemoveContactUnauthorized(String scenario, String token) {
+        // arrange
+        User user = new User();
+        user.setUsername("JohnDoe");
+        user.setToken(token);
+
+        // Set a past expiry only for the expired-token scenario; other scenarios use a future expiry.
+        if (scenario.equals("token kadaluwarsa")){
+            user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
+        } else {
+            user.setTokenExpiredAt(Instant.now().plus(Duration.ofMinutes(5)).toEpochMilli());
+        }
+
+        String contactId = UUID.randomUUID().toString();
+
+        if (scenario.equals("token tidak valid")){
+            when(userRepository.findByToken(token))
+                    .thenReturn(Optional.empty());
+        } else if (scenario.equals("token kadaluwarsa")){
+            when(userRepository.findByToken(token))
+                    .thenReturn(Optional.of(user));
+        }
+
+        // act
+        WebResponse<Void> response = client.delete()
+                .uri("/api/contacts/{contactId}", contactId)
+                .headers(httpHeaders -> {
+                    if (token != null){
+                        httpHeaders.set("X-API-TOKEN", token);
+                    }
+                })
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        // verify
+        if (scenario.equals("token tidak ada") || scenario.equals("token kosong")){
+            verifyNoInteractions(userRepository, contactService);
+        } else {
+            verify(userRepository).findByToken(token);
+            verify(contactService, never()).delete(user, contactId);
+
+            verifyNoMoreInteractions(userRepository, contactService);
+        }
+    }
+
+
     // ---------------------------------------------------------- HELPER
+
+    /**
+     * Provides invalid {@code X-API-TOKEN} scenarios for {@code testRemoveContactUnauthorized}.
+     *
+     * @return arguments of (scenario name, token value or {@code null})
+     */
+    private static Stream<Arguments> invalidTokenHeaders(){
+        return Stream.of(
+                Arguments.of("token tidak ada", null),
+                Arguments.of("token kosong", ""),
+                Arguments.of("token tidak valid", "Invalid-Token"),
+                Arguments.of("token kadaluwarsa", "Expired-Token")
+        );
+    }
 
     /**
      * Sends {@code GET} to the given URI template.

@@ -8,7 +8,7 @@ API Specification for Contact Management module in Contact Management Applicatio
 | 2 | Update Contact (`PUT /api/contacts/{contactId}`) | Implemented |
 | 3 | Get Contact (`GET /api/contacts/{contactId}`) | Implemented |
 | 4 | Search Contact (`GET /api/contacts`) | Implemented |
-| 5 | Remove Contact (`DELETE /api/contacts/{contactId}`) | Planned |
+| 5 | Remove Contact (`DELETE /api/contacts/{contactId}`) | Implemented |
 
 ## Conventions
 
@@ -430,15 +430,19 @@ Returned when the `X-API-TOKEN` header is missing or blank, the token is unknown
 
 ## 5. Remove Contact
 
-> **Status: Planned, not implemented yet.** Error bodies below follow the standard error envelope used by the application.
+Delete an existing contact of the authenticated user by ID.
 
-Delete a contact by ID.
-
+* **Status**: Implemented
 * **URL**: `/api/contacts/{contactId}`
 * **Method**: `DELETE`
 * **Headers**:
   * `X-API-TOKEN: {token}`
   * `Accept: application/json`
+
+The request has no body or query parameters.
+
+* The contact is looked up by `contactId` among the authenticated user's own contacts before deletion.
+* A contact that does not exist, or that belongs to another user, returns `404 Not Found` and nothing is deleted. Both cases return the same response, so the existence of another user's contact is not revealed.
 
 ### Response
 
@@ -450,24 +454,28 @@ Delete a contact by ID.
 }
 ```
 
-#### Not Found (404 Not Found)
-
-```json
-{
-  "errors": {
-    "code": "404 NOT_FOUND",
-    "message": "Contact is not found"
-  }
-}
-```
-
 #### Unauthorized (401 Unauthorized)
+
+Returned when the `X-API-TOKEN` header is missing or blank, the token is unknown, or the token has expired.
 
 ```json
 {
   "errors": {
     "code": "401 UNAUTHORIZED",
     "message": "Unauthorized"
+  }
+}
+```
+
+#### Not Found (404 Not Found)
+
+Returned when no contact with the given ID exists, or when the contact belongs to another user.
+
+```json
+{
+  "errors": {
+    "code": "404 NOT_FOUND",
+    "message": "Contact is not found"
   }
 }
 ```

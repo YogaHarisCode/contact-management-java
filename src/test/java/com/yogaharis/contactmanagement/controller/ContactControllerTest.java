@@ -35,9 +35,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>Boots the full Spring context with the {@code test} profile and the real database
  * ({@code contact_management_test}); nothing is mocked. It checks the whole flow of
  * {@code POST /api/contacts}, {@code PUT /api/contacts/{contactId}},
- * {@code GET /api/contacts/{contactId}}, and {@code GET /api/contacts} (search): token
- * authentication, service logic, query filtering and paging, and what is actually persisted.
- * Tables are emptied before each test.</p>
+ * {@code GET /api/contacts/{contactId}}, {@code GET /api/contacts} (search), and
+ * {@code DELETE /api/contacts/{contactId}}: token authentication, service logic, query filtering
+ * and paging, and what is actually persisted. Tables are emptied before each test.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -1003,7 +1003,7 @@ public class ContactControllerTest {
     void testSearchContactAllOwnedContactsDefaultPaging() {
         // arrange
         User userA = getAuthenticatedUser();
-        User userB = saveUser("JohnDoeB", "Token-B");
+        User userB = saveUser();
 
         Set<String> idsA = new HashSet<>();
         for (int i = 0; i < 12; i++) {
@@ -1046,7 +1046,7 @@ public class ContactControllerTest {
     void testSearchContactFilterByNameMatchesFirstNameOrLastNameCaseInsensitive() {
         // arrange
         User userA = getAuthenticatedUser();
-        User userB = saveUser("JohnDoeB", "Token-B");
+        User userB = saveUser();
 
         Contact byFirstName = saveContact(userA, "Yoga", "Santoso", "a@example.com", "0811");
         Contact byLastName = saveContact(userA, "Budi", "Yogatama", "b@example.com", "0822");
@@ -1190,7 +1190,7 @@ public class ContactControllerTest {
     void testSearchContactEmptyResult() {
         // arrange
         User userA = getAuthenticatedUser();
-        User userB = saveUser("JohnDoeB", "Token-B");
+        User userB = saveUser();
 
         saveContact(userA, "Yoga", "Santoso", "yoga@example.com", "081100");
 
@@ -1300,17 +1300,299 @@ public class ContactControllerTest {
         assertEquals("Unauthorized", response.getErrors().getMessage());
     }
 
+    // ---------------------------------------------------------- REMOVE
+
+    // ---------------------------------------------------------- REMOVE
+
+    /**
+     * Given a contact owned by the authenticated user, {@code DELETE /api/contacts/{contactId}}
+     * returns {@code 200 OK} with {@code "OK"} and removes the contact from the database.
+     */
+    @Test
+    void testRemoveContactSuccess() {
+        // arrange
+        String validToken = UUID.randomUUID().toString();
+
+        User user = new User();
+        user.setUsername("JohnDoe");
+        user.setPassword("Hash-Password");
+        user.setName("John Doe");
+        user.setToken(validToken);
+        user.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(21)).toEpochMilli());
+        userRepository.save(user);
+
+        Contact contact = new Contact();
+        contact.setFirstName("Yoga");
+        contact.setLastName("Harisistianugroho");
+        contact.setEmail("yoga@example.com");
+        contact.setPhone("081200000001");
+        contact.setUser(user);
+        Contact savedContact = contactRepository.save(contact);
+
+        // act
+        WebResponse<String> response = client.delete()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .header("X-API-TOKEN", validToken)
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(new ParameterizedTypeReference<WebResponse<String>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getErrors());
+
+        assertEquals("OK", response.getData());
+
+        Contact contactDb = contactRepository.findByUserAndId(user, savedContact.getId())
+                .orElse(null);
+
+        assertNull(contactDb);
+    }
+
+    /**
+     * Deleting a non-existent contact ID (whether UUID or arbitrary string) returns
+     * {@code 404 Not Found} with "Contact is not found".
+     *
+     * @param contactId the non-existent contact ID requested for deletion
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"4c6f31f7-5d4c-444b-be36-6e9b60c0ea1c", "Contact-ID"})
+    void testRemoveContactNotFound(String contactId) {
+        // arrange
+        String validToken = UUID.randomUUID().toString();
+
+        User user = new User();
+        user.setUsername("JohnDoe");
+        user.setPassword("Hash-Password");
+        user.setName("John Doe");
+        user.setToken(validToken);
+        user.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(21)).toEpochMilli());
+        userRepository.save(user);
+
+        // act
+        WebResponse<Void> response = client.delete()
+                .uri("/api/contacts/{contactId}", contactId)
+                .header("X-API-TOKEN", validToken)
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
+    }
+
+    /**
+     * A user cannot delete a contact owned by another user: the endpoint responds with
+     * {@code 404 Not Found} ("Contact is not found") and leaves the owner's contact intact.
+     */
+    @Test
+    void testRemoveContactOwnedByAnotherUserReturnsNotFound() {
+        // arrange
+        String validToken1 = UUID.randomUUID().toString();
+
+        User user1 = new User();
+        user1.setUsername("JohnDoe");
+        user1.setPassword("Hash-Password");
+        user1.setName("John Doe");
+        user1.setToken(validToken1);
+        user1.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(21)).toEpochMilli());
+        userRepository.save(user1);
+
+        Contact contact1 = new Contact();
+        contact1.setFirstName("Yoga");
+        contact1.setLastName("Harisistianugroho");
+        contact1.setEmail("yoga@example.com");
+        contact1.setPhone("081200000001");
+        contact1.setUser(user1);
+        contactRepository.save(contact1);
+
+        String validToken2 = UUID.randomUUID().toString();
+
+        User user2 = new User();
+        user2.setUsername("JaneDoe");
+        user2.setPassword("Hash-Password");
+        user2.setName("Jane Doe");
+        user2.setToken(validToken2);
+        user2.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(21)).toEpochMilli());
+        userRepository.save(user2);
+
+        Contact contact2 = new Contact();
+        contact2.setFirstName("Fina");
+        contact2.setLastName("Nabilla Zulman");
+        contact2.setEmail("fina@example.com");
+        contact2.setPhone("081200000002");
+        contact2.setUser(user2);
+        Contact savedContact = contactRepository.save(contact2);
+
+        // act
+        // Sent with user1's token to delete a contact belonging to user2.
+        WebResponse<Void> response = client.delete()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .header("X-API-TOKEN", validToken1)
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.NOT_FOUND.toString(), response.getErrors().getCode());
+        assertEquals("Contact is not found", response.getErrors().getMessage());
+
+        Contact contactDb = contactRepository.findByUserAndId(user2, savedContact.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+        assertEquals(savedContact.getId(), contactDb.getId());
+        assertEquals(savedContact.getFirstName(), contactDb.getFirstName());
+        assertEquals(savedContact.getLastName(), contactDb.getLastName());
+        assertEquals(savedContact.getEmail(), contactDb.getEmail());
+        assertEquals(savedContact.getPhone(), contactDb.getPhone());
+    }
+
+    /**
+     * Deleting the same contact twice succeeds on the first call ({@code 200 OK}) and returns
+     * {@code 404 Not Found} on the second call because the contact has already been removed.
+     */
+    @Test
+    void testRemoveContactRepeatedDeletion() {
+        // arrange
+        String validToken1 = UUID.randomUUID().toString();
+
+        User user1 = new User();
+        user1.setUsername("JohnDoe");
+        user1.setPassword("Hash-Password");
+        user1.setName("John Doe");
+        user1.setToken(validToken1);
+        user1.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(21)).toEpochMilli());
+        userRepository.save(user1);
+
+        Contact contact1 = new Contact();
+        contact1.setFirstName("Yoga");
+        contact1.setLastName("Harisistianugroho");
+        contact1.setEmail("yoga@example.com");
+        contact1.setPhone("081200000001");
+        contact1.setUser(user1);
+        Contact savedContact = contactRepository.save(contact1);
+
+        // act
+        client.delete()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .header("X-API-TOKEN", validToken1)
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isOk();
+
+        // act 2
+        client.delete()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .header("X-API-TOKEN", validToken1)
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isNotFound();
+    }
+
+    /**
+     * Missing, empty, unknown, and expired {@code X-API-TOKEN} values are rejected with
+     * {@code 401 Unauthorized} and leave the contact untouched in the database.
+     *
+     * @param token the token sent in {@code X-API-TOKEN}; {@code null} omits the header
+     */
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"Unknown-Token", "Valid-Token"})
+    void testRemoveContactUnauthorized(String token) {
+        // arrange
+        String validToken = "Valid-Token";
+
+        User user1 = new User();
+        user1.setUsername("JohnDoe");
+        user1.setPassword("Hash-Password");
+        user1.setName("John Doe");
+        user1.setToken(validToken);
+        // Only the "Valid-Token" case simulates an expired token for this fixture user.
+        if (Objects.nonNull(token) && token.equals("Valid-Token")){
+            user1.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(21)).toEpochMilli());
+        } else {
+            user1.setTokenExpiredAt(Instant.now().plus(Duration.ofDays(21)).toEpochMilli());
+        }
+
+        userRepository.save(user1);
+
+        Contact contact1 = new Contact();
+        contact1.setFirstName("Yoga");
+        contact1.setLastName("Harisistianugroho");
+        contact1.setEmail("yoga@example.com");
+        contact1.setPhone("081200000001");
+        contact1.setUser(user1);
+        Contact savedContact = contactRepository.save(contact1);
+
+        // act
+        WebResponse<Void> response = client.delete()
+                .uri("/api/contacts/{contactId}", savedContact.getId())
+                .headers(httpHeaders -> {
+                    if (token != null){
+                        httpHeaders.set("X-API-TOKEN", token);
+                    }
+                })
+                .accept(MediaType.APPLICATION_JSON)
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody(new ParameterizedTypeReference<WebResponse<Void>>() {
+                })
+                .returnResult()
+                .getResponseBody();
+
+        // assert
+        assertNotNull(response);
+
+        assertNull(response.getData());
+
+        assertEquals(HttpStatus.UNAUTHORIZED.toString(), response.getErrors().getCode());
+        assertEquals("Unauthorized", response.getErrors().getMessage());
+
+        Contact contactDb = contactRepository.findByUserAndId(user1, savedContact.getId())
+                .orElse(null);
+
+        assertNotNull(contactDb);
+        assertNotNull(contactDb);
+        assertEquals(savedContact.getId(), contactDb.getId());
+        assertEquals(savedContact.getFirstName(), contactDb.getFirstName());
+        assertEquals(savedContact.getLastName(), contactDb.getLastName());
+        assertEquals(savedContact.getEmail(), contactDb.getEmail());
+        assertEquals(savedContact.getPhone(), contactDb.getPhone());
+    }
+
+
     // ---------------------------------------------------------- HELPER
 
     /**
      * Saves a user whose token is valid for one more day.
      *
-     * @param username the username (primary key) of the user
-     * @param token    the API token of the user
      * @return the saved user
      */
-    private User saveUser(String username, String token) {
-        return saveUser(username, token, Instant.now().plus(Duration.ofDays(1)));
+    private User saveUser() {
+        return saveUser("JohnDoeB", "Token-B", Instant.now().plus(Duration.ofDays(1)));
     }
 
     /**

@@ -28,8 +28,8 @@ import java.util.Objects;
  * Business logic for managing contacts.
  *
  * <p>Currently supports creating a contact, updating an existing contact, retrieving a
- * single contact, and searching contacts with filters and pagination, all on behalf of an
- * authenticated user.</p>
+ * single contact, searching contacts with filters and pagination, and deleting an existing
+ * contact, all on behalf of an authenticated user.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -199,6 +199,31 @@ public class ContactService {
         log.info("Search contacts completed: username={}, page={}, size={}, totalElements={}",
                 user.getUsername(), request.getPage(), request.getSize(), contacts.getTotalElements());
         return new PageImpl<>(list, pageable, contacts.getTotalElements());
+    }
+
+    /**
+     * Deletes an existing contact that belongs to the given user.
+     *
+     * <p>The lookup is scoped to the owner, so a contact that does not exist or belongs to
+     * another user results in {@code 404 Not Found} without deleting anything.</p>
+     *
+     * @param user      the authenticated owner of the contact
+     * @param contactId the ID of the contact to delete
+     * @throws ResponseStatusException with status {@code 404 Not Found} and reason
+     *                                 "Contact is not found" if no contact with the given ID exists
+     *                                 for this user (including a contact owned by another user)
+     */
+    @Transactional
+    public void delete(User user, String contactId){
+        // Scoped to the owner so another user's contact cannot be deleted and appears as not found.
+        Contact contact = contactRepository.findByUserAndId(user, contactId)
+                .orElseThrow(() -> {
+                    log.warn("deleted failed: username={}, contactId={}", user.getUsername(), contactId);
+                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Contact is not found");
+                });
+
+        contactRepository.delete(contact);
+        log.info("Delete successfully: username={}, contactId={}", user.getUsername(), contactId);
     }
 
     /**
