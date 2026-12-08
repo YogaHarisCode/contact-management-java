@@ -38,10 +38,10 @@ import static org.mockito.Mockito.*;
  *
  * <p>Only the web layer is loaded. {@link UserRepository} and {@link ContactService} are mocked,
  * so the test covers the HTTP contract of {@code POST /api/contacts},
- * {@code PUT /api/contacts/{contactId}}, {@code GET /api/contacts/{contactId}}, and
- * {@code GET /api/contacts} (search): token authentication, request validation, query parameter
- * binding, JSON parsing, and the response envelope (including {@code paging}). No database is
- * used.</p>
+ * {@code PUT /api/contacts/{contactId}}, {@code GET /api/contacts/{contactId}},
+ * {@code GET /api/contacts} (search), and {@code DELETE /api/contacts/{contactId}}: token
+ * authentication, request validation, query parameter binding, JSON parsing, and the response
+ * envelope (including {@code paging}). No database is used.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -1182,6 +1182,10 @@ public class ContactControllerWebMvcTest {
 
     // ---------------------------------------------------------- REMOVE
 
+    /**
+     * Given a valid token, {@code DELETE /api/contacts/{contactId}} returns {@code 200 OK} with
+     * {@code "OK"} in {@code data} and forwards the authenticated user and path ID to the service.
+     */
     @Test
     void testRemoveContactSuccess() {
         // arrange
@@ -1223,6 +1227,10 @@ public class ContactControllerWebMvcTest {
         verifyNoMoreInteractions(userRepository, contactService);
     }
 
+    /**
+     * When the service throws {@code 404 Not Found} ("Contact is not found"), the endpoint
+     * responds with {@code 404} and the standard error envelope.
+     */
     @Test
     void testRemoveContactNotFound() {
         // arrange
@@ -1269,6 +1277,13 @@ public class ContactControllerWebMvcTest {
         verifyNoMoreInteractions(userRepository, contactService);
     }
 
+    /**
+     * Missing header, empty token, unknown token, and expired token are rejected with
+     * {@code 401 Unauthorized} before {@code contactService.delete} is invoked.
+     *
+     * @param scenario the scenario name, used as the display name of the test
+     * @param token    the token sent in {@code X-API-TOKEN}; {@code null} omits the header
+     */
     @ParameterizedTest(name = "{0}")
     @MethodSource({"invalidTokenHeaders"})
     void testRemoveContactUnauthorized(String scenario, String token) {
@@ -1277,6 +1292,7 @@ public class ContactControllerWebMvcTest {
         user.setUsername("JohnDoe");
         user.setToken(token);
 
+        // Set a past expiry only for the expired-token scenario; other scenarios use a future expiry.
         if (scenario.equals("token kadaluwarsa")){
             user.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(5)).toEpochMilli());
         } else {
@@ -1331,6 +1347,11 @@ public class ContactControllerWebMvcTest {
 
     // ---------------------------------------------------------- HELPER
 
+    /**
+     * Provides invalid {@code X-API-TOKEN} scenarios for {@code testRemoveContactUnauthorized}.
+     *
+     * @return arguments of (scenario name, token value or {@code null})
+     */
     private static Stream<Arguments> invalidTokenHeaders(){
         return Stream.of(
                 Arguments.of("token tidak ada", null),

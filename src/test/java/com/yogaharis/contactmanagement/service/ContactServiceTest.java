@@ -31,12 +31,12 @@ import static org.mockito.Mockito.*;
  * Unit test for {@link ContactService}.
  *
  * <p>Runs with Mockito only (no Spring context, no database): {@link ContactRepository} is
- * mocked, so the test covers the service's own logic for creating, updating, retrieving, and
- * searching contacts: building or loading the {@link Contact}, trimming and normalizing fields,
- * the not-found behavior when the contact is missing or owned by another user, building the
- * page request for a search, and mapping the entity to a {@link ContactResponse}. The filter
- * predicates of a search are not executed here, because they only run against a real database
- * (see {@code ContactControllerTest}).</p>
+ * mocked, so the test covers the service's own logic for creating, updating, retrieving,
+ * searching, and deleting contacts: building or loading the {@link Contact}, trimming and
+ * normalizing fields, the not-found behavior when the contact is missing or owned by another
+ * user, deleting the loaded entity in order, building the page request for a search, and mapping
+ * the entity to a {@link ContactResponse}. The filter predicates of a search are not executed
+ * here, because they only run against a real database (see {@code ContactControllerTest}).</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -703,6 +703,10 @@ public class ContactServiceTest {
 
     // ---------------------------------------------------------- REMOVE
 
+    /**
+     * Given an existing contact owned by the user, the contact is looked up by owner and ID and
+     * then deleted in sequence.
+     */
     @Test
     void testRemoveContactSuccess() {
         // arrange
@@ -725,6 +729,7 @@ public class ContactServiceTest {
         contactService.delete(user, contactId);
 
         // assert
+        // Verify lookup happens before delete and passes the loaded entity with matching ID and owner.
         InOrder inOrder = inOrder(contactRepository);
         inOrder.verify(contactRepository).findByUserAndId(user, contactId);
 
@@ -741,6 +746,12 @@ public class ContactServiceTest {
         verifyNoMoreInteractions(contactRepository);
     }
 
+    /**
+     * When no contact matches the owner and ID (missing or owned by another user), the service
+     * throws {@code 404 Not Found} ("Contact is not found") and never calls {@code delete}.
+     *
+     * @param contactId the candidate contact ID tested (both UUID and non-UUID strings)
+     */
     @ParameterizedTest
     @ValueSource(strings = {"c0957f1f-dfc0-4a61-a483-d27a83047441", "contact-id-1"})
     void testRemoveContactNotFound(String contactId) {
@@ -755,6 +766,7 @@ public class ContactServiceTest {
         ResponseStatusException exception = assertThrows(ResponseStatusException.class, () -> contactService.delete(user, contactId));
 
         // assert
+        // Confirm the test fixture covers both UUID and arbitrary string contactId formats.
         assertDoesNotThrow(() -> UUID.fromString("c0957f1f-dfc0-4a61-a483-d27a83047441"));
         assertThrows(IllegalArgumentException.class, () -> UUID.fromString("contact-id-1"));
 

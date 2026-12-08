@@ -35,9 +35,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>Boots the full Spring context with the {@code test} profile and the real database
  * ({@code contact_management_test}); nothing is mocked. It checks the whole flow of
  * {@code POST /api/contacts}, {@code PUT /api/contacts/{contactId}},
- * {@code GET /api/contacts/{contactId}}, and {@code GET /api/contacts} (search): token
- * authentication, service logic, query filtering and paging, and what is actually persisted.
- * Tables are emptied before each test.</p>
+ * {@code GET /api/contacts/{contactId}}, {@code GET /api/contacts} (search), and
+ * {@code DELETE /api/contacts/{contactId}}: token authentication, service logic, query filtering
+ * and paging, and what is actually persisted. Tables are emptied before each test.</p>
  *
  * @author Yoga Harisistianugroho
  */
@@ -1302,6 +1302,12 @@ public class ContactControllerTest {
 
     // ---------------------------------------------------------- REMOVE
 
+    // ---------------------------------------------------------- REMOVE
+
+    /**
+     * Given a contact owned by the authenticated user, {@code DELETE /api/contacts/{contactId}}
+     * returns {@code 200 OK} with {@code "OK"} and removes the contact from the database.
+     */
     @Test
     void testRemoveContactSuccess() {
         // arrange
@@ -1348,6 +1354,12 @@ public class ContactControllerTest {
         assertNull(contactDb);
     }
 
+    /**
+     * Deleting a non-existent contact ID (whether UUID or arbitrary string) returns
+     * {@code 404 Not Found} with "Contact is not found".
+     *
+     * @param contactId the non-existent contact ID requested for deletion
+     */
     @ParameterizedTest
     @ValueSource(strings = {"4c6f31f7-5d4c-444b-be36-6e9b60c0ea1c", "Contact-ID"})
     void testRemoveContactNotFound(String contactId) {
@@ -1383,6 +1395,10 @@ public class ContactControllerTest {
         assertEquals("Contact is not found", response.getErrors().getMessage());
     }
 
+    /**
+     * A user cannot delete a contact owned by another user: the endpoint responds with
+     * {@code 404 Not Found} ("Contact is not found") and leaves the owner's contact intact.
+     */
     @Test
     void testRemoveContactOwnedByAnotherUserReturnsNotFound() {
         // arrange
@@ -1423,6 +1439,7 @@ public class ContactControllerTest {
         Contact savedContact = contactRepository.save(contact2);
 
         // act
+        // Sent with user1's token to delete a contact belonging to user2.
         WebResponse<Void> response = client.delete()
                 .uri("/api/contacts/{contactId}", savedContact.getId())
                 .header("X-API-TOKEN", validToken1)
@@ -1453,6 +1470,10 @@ public class ContactControllerTest {
         assertEquals(savedContact.getPhone(), contactDb.getPhone());
     }
 
+    /**
+     * Deleting the same contact twice succeeds on the first call ({@code 200 OK}) and returns
+     * {@code 404 Not Found} on the second call because the contact has already been removed.
+     */
     @Test
     void testRemoveContactRepeatedDeletion() {
         // arrange
@@ -1491,6 +1512,12 @@ public class ContactControllerTest {
                 .expectStatus().isNotFound();
     }
 
+    /**
+     * Missing, empty, unknown, and expired {@code X-API-TOKEN} values are rejected with
+     * {@code 401 Unauthorized} and leave the contact untouched in the database.
+     *
+     * @param token the token sent in {@code X-API-TOKEN}; {@code null} omits the header
+     */
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"Unknown-Token", "Valid-Token"})
@@ -1503,6 +1530,7 @@ public class ContactControllerTest {
         user1.setPassword("Hash-Password");
         user1.setName("John Doe");
         user1.setToken(validToken);
+        // Only the "Valid-Token" case simulates an expired token for this fixture user.
         if (Objects.nonNull(token) && token.equals("Valid-Token")){
             user1.setTokenExpiredAt(Instant.now().minus(Duration.ofMinutes(21)).toEpochMilli());
         } else {

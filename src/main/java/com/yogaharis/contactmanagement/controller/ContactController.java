@@ -121,6 +121,17 @@ public class ContactController {
 
     }
 
+    /**
+     * Deletes an existing contact of the authenticated user ({@code DELETE /api/contacts/{contactId}}).
+     *
+     * <p>Produces JSON and takes no request body. Responds with {@code 200 OK} and {@code "OK"} in
+     * {@code data}; authentication failures return {@code 401}, and a contact that does not exist
+     * or belongs to another user returns {@code 404}.</p>
+     *
+     * @param user      the authenticated user, resolved from the {@code X-API-TOKEN} header
+     * @param contactId the ID of the contact to delete, taken from the URL path
+     * @return a {@link WebResponse} whose {@code data} is {@code "OK"}
+     */
     @DeleteMapping(
             path = "/api/contacts/{contactId}",
             produces = MediaType.APPLICATION_JSON_VALUE
